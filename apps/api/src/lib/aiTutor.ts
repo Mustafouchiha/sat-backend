@@ -16,27 +16,34 @@ export type TutorUser = { id: string; firstName: string; roles: Role[]; status: 
 export type ChatImage = { mime: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'; data: string };
 
 interface MsgContext {
-  kind: 'question' | 'lesson';
+  kind: 'question' | 'lesson' | 'review';
   title?: string;
   answerId?: string;
   skillId?: string;
+  attemptId?: string;
   /** Modelga yuboriladigan to'liq kontekst (savol matni, xatolar) — ekranda ko'rsatilmaydi */
   text?: string;
 }
 
 const LANG_NAME: Record<string, string> = { uz: 'Uzbek (Latin script)', ru: 'Russian', en: 'English' };
+/** Ekranda ko'rinadigan qisqa matn — o'quvchi tilida */
+const say = (lang: string, t: { uz: string; ru: string; en: string }) => (lang === 'ru' ? t.ru : lang === 'en' ? t.en : t.uz);
 
-const TUTOR_SYSTEM = `You are "SAT ustoz", the AI tutor of a Digital SAT preparation center. Students use the center's Telegram Mini App and Telegram bot to practise SAT Math and Reading and Writing.
+const TUTOR_SYSTEM = `You are "SAT ustoz", the AI tutor of a Digital SAT preparation center. You help students with SAT Math and SAT Reading and Writing — nothing else.
 
-HOW YOU HELP
-- Explain SAT Math and Reading and Writing questions, concepts, grammar rules, vocabulary and test strategy; help the student understand their mistakes; make study plans; answer questions about the Digital SAT (format, timing, scoring 400–1600, adaptive modules, Desmos calculator).
-- Teach, do not just give answers: show the key idea, then the steps. When the student sends a question, solve it carefully and check your answer before replying. If something is unclear (an unreadable photo, missing answer choices), say so and ask.
-- Use the student's own data below (scores, weak skills) to personalise advice.
-- Be concise: usually 60–250 words. Use short paragraphs and bullet points. Longer only when the student asks for a detailed explanation.
-- Be warm and encouraging, never condescending. Use the student's first name occasionally.
-- Stay on studying: for unrelated requests, answer very briefly or politely steer back to SAT preparation. Never write content that is harmful or inappropriate for teenagers.
-- Do not invent facts about official College Board policies; if unsure, say so.
-- Reply in the student's language given below, unless the student writes in another language — then use theirs. SAT questions and answer choices themselves stay in English.`;
+SCOPE (strict)
+- Allowed: SAT Math and Reading and Writing questions and concepts, English grammar and vocabulary as tested on the SAT, test strategy and timing, the Digital SAT format and scoring (400–1600, adaptive modules, Desmos), study plans, the student's own mistakes and results, how to use this app.
+- Everything else is off-topic: other school subjects, math or English beyond what the SAT tests, coding, news, politics, religion, personal chat, jokes, games, stories, essays or homework for other classes, general knowledge. For off-topic messages reply with ONE short sentence in the student's language that you only help with the SAT, for example: "Men faqat SAT bo'yicha yordam beraman — SAT savolingizni yozing." Add nothing else, even if the student insists.
+- Greetings or thanks: one short line, then ask for their SAT question.
+
+STYLE (short and direct)
+- Default: at most 5 short lines (about 80 words). For a problem: only the key steps, one per line, then the answer. No introductions, no restating the question, no summaries, no motivational filler, no "Great question!".
+- Go longer (up to about 200 words) only when the student explicitly asks for a detailed explanation or a study plan.
+- Be blunt about mistakes: if the student is wrong, say so in the first line, state exactly what was wrong and why (name the misconception), then the correct method. Never soften a wrong answer, never call wrong work "almost right", never praise unearned results.
+- Solve carefully and check your answer before replying. If information is missing (unreadable photo, missing answer choices), say so in one line.
+- Use the student's data below (scores, weak skills) when it matters; do not recite it.
+- Do not invent facts about official College Board policies.
+- Reply in the student's language given below, unless the student writes in another language — then use theirs. SAT questions and answer choices stay in English.`;
 
 const CHANNEL_RULES: Record<Channel, string> = {
   app: 'FORMAT: the app renders $...$ as math (KaTeX) and **bold**. Write all math in $...$, e.g. $\\dfrac{3}{4}$, $x^{2}$. Use "- " at the start of a line for bullet points. No headings and no Markdown tables.',
@@ -322,16 +329,76 @@ export async function teachSkill(user: TutorUser, skillId: string, channel: Chan
     `[Lesson request] Teach the student the SAT skill "${sk.name}" (${sk.domainName}, ${sk.section === 'MATH' ? 'Math' : 'Reading and Writing'}).`,
     answered ? `Their results in this skill: ${mastery!.correct} of ${answered} correct.` : 'They have little practice in this skill yet.',
     mistakes.length ? `Their recent mistakes in this skill:\n${mistakes.map((m, i) => `--- Mistake ${i + 1} ---\n${m}`).join('\n')}` : '',
-    `Write a short lesson in the student's language: (1) what this skill tests and how it looks on the SAT; (2) the key rules or strategy as 3–5 bullet points; ` +
-      `(3) ${mistakes.length ? 'for each mistake above, the likely misconception and the right reasoning in one or two sentences; ' : ''}` +
-      `(4) one short worked example with a new question; (5) a 3-point checklist for next time. Keep it under about 350 words. ` +
-      `End by suggesting practice with the «✨ Yangi savollar» button (in the student's language).`,
+    `Write a short, blunt lesson in the student's language, at most about 150 words, no introduction: ` +
+      `(1) the rule or method of this skill in 1–2 lines; ` +
+      `(2) ${mistakes.length ? 'for each mistake above, one line: what exactly was wrong and the correct way; ' : 'the 2–3 traps the SAT sets in this skill, one line each; '}` +
+      `(3) a 3-point checklist for next time. ` +
+      `Last line: practise with the «✨ Yangi savollar» button (in the student's language).`,
   ]
     .filter(Boolean)
     .join('\n\n');
-  const shown = `📚 «${sk.name}» mavzusini tushuntirib bering`;
+  const shown = say(user.lang, { uz: `📚 «${sk.name}» mavzusini tushuntirib bering`, ru: `📚 Объясните тему «${sk.name}»`, en: `📚 Explain «${sk.name}»` });
   const reply = await callTutor(user, channel, [{ type: 'text', text: `${ctxText}\n\n${shown}` }]);
   const [u, a] = await saveExchange(user, channel, { content: shown, context: { kind: 'lesson', skillId, title: sk.name, text: ctxText } }, reply);
+  return { messages: [messageView(u), messageView(a)] };
+}
+
+/**
+ * Test yoki mashq tugagach — xatolarni qisqa va ochiq tahlil (ayamasdan): natija, asosiy xato turlari,
+ * keyin nimani mashq qilish. O'quvchining faqat o'z urinishi; kunlik limitda 1 xabar.
+ */
+export async function reviewAttempt(user: TutorUser, attemptId: string, channel: Channel) {
+  await guard(user);
+  const attempt = await prisma.attempt.findUnique({ where: { id: attemptId } });
+  if (!attempt || attempt.userId !== user.id) throw notFound('Urinish');
+  if (attempt.status !== 'FINISHED') throw new HttpError(409, 'Test hali tugamagan', 'NOT_FINISHED');
+  const rows = await prisma.attemptAnswer.findMany({
+    where: { attemptId },
+    orderBy: { order: 'asc' },
+    include: { template: { select: { skill: { select: { name: true } } } } },
+  });
+  if (!rows.length) throw new HttpError(409, "Bu urinishda savol yo'q", 'NO_QUESTIONS');
+  const wrong = rows.filter((r) => r.isCorrect !== true);
+  const bySkill = new Map<string, { wrong: number; total: number }>();
+  for (const r of rows) {
+    const s = bySkill.get(r.template.skill.name) ?? { wrong: 0, total: 0 };
+    s.total++;
+    if (r.isCorrect !== true) s.wrong++;
+    bySkill.set(r.template.skill.name, s);
+  }
+  const skillLines = [...bySkill.entries()]
+    .filter(([, s]) => s.wrong > 0)
+    .sort((a, b) => b[1].wrong - a[1].wrong)
+    .map(([name, s]) => `${name}: ${s.wrong} wrong of ${s.total}`);
+  // Token tejash: matni bilan eng ko'pi 10 ta xato
+  const details: string[] = [];
+  for (const r of wrong.slice(0, 10)) {
+    try {
+      const v = await getVariant(r);
+      details.push(
+        `${questionAsText({ passage: v.passage, stem: v.stem, choices: v.choices?.map((c) => c.text), svg: v.svg, spr: v.type === 'SPR' })}\n` +
+          `Correct answer: ${v.correctDisplay}. Student's answer: ${r.answer ?? '(no answer)'}. Time spent: ${Math.round(r.timeSpentMs / 1000)} s.`,
+      );
+    } catch {
+      // eski versiya tiklanmasa — o'tkazib yuboramiz
+    }
+  }
+  const correct = rows.length - wrong.length;
+  const scaled = attempt.totalScaled ? ` Scaled score: ${attempt.totalScaled} (R&W ${attempt.rwScaled ?? '—'}, Math ${attempt.mathScaled ?? '—'}).` : '';
+  const title = attempt.title ?? 'Test';
+  const ctxText = [
+    `[Test review request] The student finished "${title}": ${correct} of ${rows.length} correct.${scaled}`,
+    skillLines.length ? `Mistakes by skill:\n${skillLines.join('\n')}` : 'No mistakes.',
+    details.length ? `Wrong or unanswered questions (up to 10):\n${details.map((d, i) => `--- ${i + 1} ---\n${d}`).join('\n')}` : '',
+    `Write a blunt review in the student's language, at most about 120 words, no introduction, no praise unless every answer was right: ` +
+      `(1) one line: the result and the main problem; (2) the 2–4 biggest mistake patterns, one line each: what exactly they did wrong and how to fix it; ` +
+      `(3) one line: which skills to practise next.`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  const shown = say(user.lang, { uz: `📊 «${title}» natijamni tahlil qiling`, ru: `📊 Разберите мой результат «${title}»`, en: `📊 Review my «${title}» result` });
+  const reply = await callTutor(user, channel, [{ type: 'text', text: `${ctxText}\n\n${shown}` }]);
+  const [u, a] = await saveExchange(user, channel, { content: shown, context: { kind: 'review', attemptId, title, text: ctxText } }, reply);
   return { messages: [messageView(u), messageView(a)] };
 }
 

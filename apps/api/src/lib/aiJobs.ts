@@ -24,7 +24,10 @@ import { getSettings } from './settings';
 const BATCH = 5;
 const CONCURRENCY = 2;
 
-export type JobReason = 'admin' | 'student' | 'refill';
+export type JobReason = 'admin' | 'student' | 'refill' | 'test';
+
+/** Navbat ustuvorligi: o'quvchi kutib turadi — birinchi; avto-to'ldirish — oxirgi. */
+const PRIORITY: Record<JobReason, number> = { student: 0, admin: 1, test: 2, refill: 3 };
 
 export interface JobInput {
   mode: 'topic' | 'sample';
@@ -39,6 +42,8 @@ export interface JobInput {
   files?: Array<{ name?: string; mime: string }>;
   note?: string;
   studentContext?: string;
+  /** Test moduli uchun: har bir reja bandi qaysi test bandiga (order) qo'yiladi */
+  itemOrders?: number[];
 }
 
 export interface JobLogItem {
@@ -50,13 +55,16 @@ export interface JobLogItem {
   templateId?: string;
 }
 
-const queue: string[] = [];
+const queue: Array<{ id: string; pri: number }> = [];
 const jobFiles = new Map<string, SampleFile[]>();
 let running = 0;
 
 function pump(): void {
   while (running < CONCURRENCY && queue.length) {
-    const id = queue.shift()!;
+    // eng yuqori ustuvorlikdagi (eng kichik pri) birinchi kelgan vazifa
+    let best = 0;
+    for (let i = 1; i < queue.length; i++) if (queue[i].pri < queue[best].pri) best = i;
+    const { id } = queue.splice(best, 1)[0];
     running++;
     void runJob(id)
       .catch((e) => console.error('AI vazifa xatosi:', (e as Error).message))
@@ -100,11 +108,13 @@ export async function createJob(opts: {
   input: JobInput;
   createdById?: string | null;
   forUserId?: string | null;
+  testId?: string | null;
+  testModuleId?: string | null;
   files?: SampleFile[];
 }): Promise<AiJob> {
   if (!aiConfigured()) throw new HttpError(501, "AI sozlanmagan: Railway'da ANTHROPIC_API_KEY o'rnatilmagan", 'AI_DISABLED');
   if (!(await withinBudget())) {
-    throw opts.reason === 'admin'
+    throw opts.reason === 'admin' || opts.reason === 'test'
       ? new HttpError(429, "Bugungi AI byudjeti tugadi — sozlamalarda «Kunlik AI byudjeti» ni oshiring yoki ertaga urinib ko'ring", 'AI_BUDGET')
       : budgetError();
   }
@@ -115,11 +125,13 @@ export async function createJob(opts: {
       input: opts.input as unknown as Prisma.InputJsonValue,
       createdById: opts.createdById ?? null,
       forUserId: opts.forUserId ?? null,
+      testId: opts.testId ?? null,
+      testModuleId: opts.testModuleId ?? null,
       total: opts.input.count,
     },
   });
   if (opts.files?.length) jobFiles.set(job.id, opts.files);
-  queue.push(job.id);
+  queue.push({ id: job.id, pri: PRIORITY[opts.reason] });
   pump();
   return job;
 }
@@ -164,9 +176,13 @@ async function runJob(id: string): Promise<void> {
   let failures = 0;
   let lastError: string | null = null;
   let topicsLogged = false;
+  /** Reja bandi -> yaratilgan shablon (test moduliga qo'yish uchun) */
+  const slotTemplates: Array<string | null> = Array.from({ length: input.count }, () => null);
 
-  const save = () =>
-    prisma.aiJob.update({
+  const save = () => {
+    // bugungi xarajat keshi eskirmasin — keyingi partiyadagi byudjet tekshiruvi aniq bo'lsin
+    spendCache = null;
+    return prisma.aiJob.update({
       where: { id },
       data: {
         done,
@@ -179,8 +195,15 @@ async function runJob(id: string): Promise<void> {
         costUsd: usage.costUsd,
       },
     });
+  };
 
   while (done < input.count && failures < 2) {
+    // Kunlik byudjet har partiyadan oldin: uzun vazifa (masalan test) byudjetdan oshib ketmasin
+    if (!(await withinBudget())) {
+      lastError = 'Kunlik AI byudjeti tugadi';
+      log.push({ title: `${input.count - done} ta savol`, ok: false, reason: "Kunlik AI byudjeti tugadi — qolganlari yozilmadi (testda bankdan olinadi)" });
+      break;
+    }
     const n = Math.min(BATCH, input.count - done);
     const batchSlots = slots.slice(done, done + n);
     let questions: GenQuestionT[] = [];
@@ -213,7 +236,7 @@ async function runJob(id: string): Promise<void> {
       const verdicts = passing.length ? await verifyBatch(job.section, passing.map((x) => x.q), s.verifyModel) : null;
       if (verdicts) addUsage(usage, verdicts.model, verdicts.usage);
 
-      for (const { q, c } of checked) {
+      for (const [i, { q, c }] of checked.entries()) {
         if (q.basedOn) usedBasedOn.add(q.basedOn);
         const base = { title: q.title, skillId: q.skillId, difficulty: q.difficulty };
         if (!c.ok) {
@@ -241,6 +264,7 @@ async function runJob(id: string): Promise<void> {
         }
         created++;
         templateIds.push(t.id);
+        slotTemplates[done + i] = t.id;
         log.push({ ...base, ok: true, templateId: t.id });
       }
       failures = 0;
@@ -255,6 +279,11 @@ async function runJob(id: string): Promise<void> {
     await save();
   }
   if (created) invalidateCatalog();
+  if (job.testModuleId && created) {
+    const placed = await attachToTestModule(job.testModuleId, slotTemplates, input.itemOrders);
+    log.push({ title: `Testga qo'yildi: ${placed} ta savol`, ok: true, reason: 'info' });
+    await save();
+  }
   await prisma.aiJob.update({
     where: { id },
     data: {
@@ -264,6 +293,100 @@ async function runJob(id: string): Promise<void> {
       finishedAt: new Date(),
     },
   });
+}
+
+// ───────────────────────── Test yaratishda AI ─────────────────────────
+
+type PlanItem = { order: number; templateId: string | null; poolDomainId: string | null; poolSkillId: string | null; poolDifficulty: Difficulty | null };
+
+/**
+ * Test moduli bandlaridan AI rejasi: aniq savol qo'yilgan bandlar o'zgarmaydi; domen bandlarida ko'nikmalar
+ * aralash navbat bilan (bir xil mavzu ketma-ket takrorlanmasin), qiyinlik — bandniki.
+ */
+export function slotsForItems(section: Section, items: PlanItem[], rnd: () => number = Math.random): { slots: Slot[]; itemOrders: number[] } {
+  const cycles = new Map<string, { list: string[]; i: number }>();
+  const next = (key: string, all: string[]) => {
+    let c = cycles.get(key);
+    if (!c) {
+      const list = [...all];
+      for (let k = list.length - 1; k > 0; k--) {
+        const j = Math.floor(rnd() * (k + 1));
+        [list[k], list[j]] = [list[j], list[k]];
+      }
+      c = { list, i: 0 };
+      cycles.set(key, c);
+    }
+    return c.list[c.i++ % c.list.length];
+  };
+  const slots: Slot[] = [];
+  const itemOrders: number[] = [];
+  for (const it of [...items].sort((a, b) => a.order - b.order)) {
+    if (it.templateId) continue;
+    const skills = it.poolSkillId ? [it.poolSkillId] : skillsOf(section, it.poolDomainId);
+    if (!skills.length) continue;
+    slots.push({ skillId: it.poolSkillId ?? next(it.poolDomainId ?? section, skills), difficulty: it.poolDifficulty ?? 'MEDIUM' });
+    itemOrders.push(it.order);
+  }
+  return { slots, itemOrders };
+}
+
+/** AI yozgan savollarni test moduli bandlariga qo'yish; yozilmagan bandlar bankdan tanlanishda qoladi. */
+async function attachToTestModule(testModuleId: string, slotTemplates: Array<string | null>, itemOrders?: number[]): Promise<number> {
+  const items = await prisma.testModuleItem.findMany({ where: { moduleId: testModuleId }, orderBy: { order: 'asc' } });
+  const byOrder = new Map(items.map((it) => [it.order, it]));
+  const ops = slotTemplates.flatMap((templateId, k) => {
+    const item = itemOrders ? byOrder.get(itemOrders[k]) : items[k];
+    return templateId && item ? [prisma.testModuleItem.update({ where: { id: item.id }, data: { templateId } })] : [];
+  });
+  if (ops.length) await prisma.$transaction(ops);
+  return ops.length;
+}
+
+/** Test yaratilganda har bir modul uchun AI vazifa: real SAT qiyinligidagi yangi savollar, tayyor bo'lgach testga qo'yiladi. */
+export async function startTestAiJobs(testId: string, createdById: string): Promise<{ jobs: number; questions: number }> {
+  const modules = await prisma.testModule.findMany({
+    where: { testId },
+    orderBy: [{ order: 'asc' }, { variant: 'asc' }],
+    include: { items: { orderBy: { order: 'asc' } } },
+  });
+  let jobs = 0;
+  let questions = 0;
+  for (const m of modules) {
+    const { slots, itemOrders } = slotsForItems(m.section, m.items);
+    if (!slots.length) continue;
+    await createJob({
+      section: m.section,
+      reason: 'test',
+      createdById,
+      testId,
+      testModuleId: m.id,
+      input: { mode: 'topic', slots, itemOrders, count: slots.length },
+    });
+    jobs++;
+    questions += slots.length;
+  }
+  return { jobs, questions };
+}
+
+/** Testlar ro'yxati uchun: har bir testning AI holati (nechta savol yozildi, ish davom etyaptimi). */
+export async function testAiStatus(testIds: string[]) {
+  if (!testIds.length) return new Map<string, { running: boolean; total: number; done: number; created: number }>();
+  const rows = await prisma.aiJob.groupBy({
+    by: ['testId', 'status'],
+    where: { testId: { in: testIds } },
+    _sum: { total: true, done: true, created: true },
+  });
+  const out = new Map<string, { running: boolean; total: number; done: number; created: number }>();
+  for (const r of rows) {
+    if (!r.testId) continue;
+    const s = out.get(r.testId) ?? { running: false, total: 0, done: 0, created: 0 };
+    s.total += r._sum.total ?? 0;
+    s.done += r._sum.done ?? 0;
+    s.created += r._sum.created ?? 0;
+    if (r.status === 'QUEUED' || r.status === 'RUNNING') s.running = true;
+    out.set(r.testId, s);
+  }
+  return out;
 }
 
 // ───────────────────────── Avto-to'ldirish ─────────────────────────
@@ -318,6 +441,7 @@ export function jobView(j: AiJob) {
     status: j.status,
     section: j.section,
     reason: j.reason,
+    testId: j.testId,
     mode: input.mode,
     count: input.count,
     skillIds: input.skillIds ?? [],

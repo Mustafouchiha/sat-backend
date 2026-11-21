@@ -212,6 +212,9 @@ model AiJob {
   createdById String?
   /// O'quvchi o'z zaif mavzusi uchun so'raganda
   forUserId   String?
+  /// Test yaratishda AI savol yozganda: tayyor savollar shu modulning bandlariga qo'yiladi
+  testId       String?
+  testModuleId String?
   total       Int         @default(0)
   done        Int         @default(0)
   created     Int         @default(0)
@@ -230,6 +233,7 @@ model AiJob {
   @@index([status, createdAt])
   @@index([reason, createdAt])
   @@index([forUserId, createdAt])
+  @@index([testId])
   @@map("ai_jobs")
 }
 

@@ -78,6 +78,8 @@ templatesRouter.get(
       ...(str(req.query.skillId) ? { skillId: str(req.query.skillId) } : {}),
       ...(str(req.query.difficulty) ? { difficulty: str(req.query.difficulty) as Difficulty } : {}),
       ...(str(req.query.status) ? { status: str(req.query.status) as TemplateStatus } : {}),
+      // aniq teg (masalan ai — AI yozgan savollar); qidiruvdan farqli, nomga qaramaydi
+      ...(str(req.query.tag) ? { tags: { has: str(req.query.tag) } } : {}),
       ...(search ? { OR: [{ title: { contains: search, mode: 'insensitive' } }, { id: search }, { tags: { has: search } }] } : {}),
       ...(hasRole(u, 'OPERATOR') ? {} : { OR: [{ status: 'PUBLISHED' }, { createdById: u.id }] }),
     };

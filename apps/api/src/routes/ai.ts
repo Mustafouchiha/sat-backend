@@ -7,7 +7,7 @@ import { hasRole, me, requireActive, requireAuth, requireRole } from '../lib/aut
 import { aiConfigured } from '../lib/aiClient';
 import { createJob, jobView, studentJobsToday, tashkentDayStart, withinBudget } from '../lib/aiJobs';
 import { skillById, type SampleFile, type Slot } from '../lib/aiQuestions';
-import { chatState, clearChat, listMessages, recentMistakes, sendChat, teachSkill } from '../lib/aiTutor';
+import { chatState, clearChat, listMessages, recentMistakes, reviewAttempt, sendChat, teachSkill } from '../lib/aiTutor';
 import { filterCatalog, getCatalog, type CatalogItem } from '../lib/catalog';
 import { reportShortages, seenTemplates } from '../lib/fresh';
 import { ah, forbidden, HttpError, notFound, parse } from '../lib/http';
@@ -79,13 +79,24 @@ aiRouter.post(
   }),
 );
 
+/** Test yoki mashq natijasi: xatolarni AI qisqa va ochiq tahlil qiladi (chatga yoziladi). */
+aiRouter.post(
+  '/review-attempt',
+  ah(async (req, res) => {
+    const { attemptId } = parse(z.object({ attemptId: z.string().min(1).max(40) }), req.body);
+    const out = await reviewAttempt(me(req), attemptId, 'app');
+    res.json({ ...out, state: await chatState(me(req)) });
+  }),
+);
+
 // ───────────────────────── Zaif mavzu: yangi savollar ─────────────────────────
 
 /** O'quvchi reytingiga qarab qiyinlik rejasi (6 ta savol). */
 function studentDifficulties(internal: number): Difficulty[] {
-  if (internal < 1000) return ['EASY', 'EASY', 'MEDIUM', 'MEDIUM', 'MEDIUM', 'HARD'];
-  if (internal < 1300) return ['EASY', 'MEDIUM', 'MEDIUM', 'MEDIUM', 'HARD', 'HARD'];
-  return ['MEDIUM', 'MEDIUM', 'HARD', 'HARD', 'HARD', 'HARD'];
+  // Real imtihondagidek: kuchsiz o'quvchiga ham qiyin savollar beriladi
+  if (internal < 1000) return ['EASY', 'MEDIUM', 'MEDIUM', 'MEDIUM', 'HARD', 'HARD'];
+  if (internal < 1300) return ['MEDIUM', 'MEDIUM', 'MEDIUM', 'HARD', 'HARD', 'HARD'];
+  return ['MEDIUM', 'HARD', 'HARD', 'HARD', 'HARD', 'HARD'];
 }
 
 /**

@@ -66,7 +66,11 @@ const MATH_SYSTEM = `You are a senior Digital SAT Math item writer. You write OR
 
 WHAT TO WRITE
 - English only. Stems are short and precise, as on the SAT: "What is the value of $x$?", "Which equation represents this relationship?", "How many ...?".
-- Follow the requested skill and difficulty. EASY: one or two routine steps. MEDIUM: several steps or a context to translate into math. HARD: multi-step reasoning, an unfamiliar setup or a common trap, like the hardest second-module questions.
+- Follow the requested skill and difficulty.
+- DIFFICULTY: calibrate to the real Digital SAT and never make a question easier than the real exam; when unsure, make it harder.
+  EASY: the easier third of real SAT Math — one or two steps, but with plausible distractors.
+  MEDIUM: a typical real SAT question that about half of test takers get wrong — several steps, a context to translate into math, or a common trap.
+  HARD: like the hardest questions of the hard second module — multi-step reasoning, an unfamiliar or abstract setup, parameters (constants such as k or a), functions or systems combined, distractors built from the most common wrong approaches; a strong student needs about two minutes.
 - "MCQ": exactly 4 choices and exactly one correct. Distractors come from real mistakes (sign error, wrong operation, solving for the wrong quantity, stopping one step early, misreading the graph), never random numbers. Numeric choices in increasing order; equations and expressions in a natural order.
 - "SPR" (student-produced response), about one question in four, only when the answer is one number. The answer must fit the SAT answer box: at most 5 characters if positive, 6 if negative (the slash and the minus sign count). Write it as an integer, a terminating decimal or a fraction like 7/2 — no units, commas, mixed numbers, π or radicals. Choose numbers so the answer is clean.
 - Realistic, culturally neutral contexts with consistent units.
@@ -104,7 +108,10 @@ WHAT TO WRITE (as on the Digital SAT)
   Transitions — "Which choice completes the text with the most logical transition?"
   Rhetorical Synthesis — "The student wants to <goal>. Which choice most effectively uses relevant information from the notes to accomplish this goal?"
 - "answerType" is always "MCQ" with exactly 4 choices. Choices are parallel in form and similar in length; exactly one is correct, and each wrong choice is wrong for a clear reason (contradicts the text, too broad, too narrow, unsupported, illogical transition, grammatically incorrect).
-- Difficulty: EASY — common vocabulary and a direct relationship; MEDIUM — typical SAT; HARD — dense academic prose, a subtle difference between the two best choices, less common vocabulary.
+- DIFFICULTY: calibrate to the real Digital SAT and never make a question easier than the real exam; when unsure, make it harder.
+  EASY: the easier third of real SAT questions — a clear passage, but every wrong choice still tempting at first glance.
+  MEDIUM: a typical real SAT question — academic prose and two choices that both seem right until read closely.
+  HARD: like the hardest questions of the hard second module — dense academic prose (scientific or humanities research, literary excerpts in an older style), less common vocabulary, inference across several sentences, and two choices that differ only in one precise detail.
 - Never copy an existing question. When you work from a sample, keep its skill, question type and difficulty but write a new passage on a different topic.
 - Answer every question yourself before you write it down and make sure that only one choice can be defended.
 
@@ -156,15 +163,15 @@ export function questionAsText(q: QuestionText): string {
 
 export type Slot = { skillId: string; difficulty: Difficulty };
 
-/** Mavzular bo'yicha reja: ko'nikmalar navbatma-navbat, aralash qiyinlik ~30/40/30. */
+/** Mavzular bo'yicha reja: ko'nikmalar navbatma-navbat, aralash qiyinlik ~20/40/40 (real SAT kabi qiyinroq). */
 export function planSlots(skillIds: string[], difficulty: Difficulty | 'MIXED', count: number, rnd: () => number = Math.random): Slot[] {
   if (!skillIds.length || count <= 0) return [];
   let diffs: Difficulty[];
   if (difficulty === 'MIXED') {
     const d = distributeByWeight(count, [
-      { id: 'EASY', weight: 0.3 },
+      { id: 'EASY', weight: 0.2 },
       { id: 'MEDIUM', weight: 0.4 },
-      { id: 'HARD', weight: 0.3 },
+      { id: 'HARD', weight: 0.4 },
     ]);
     diffs = (['EASY', 'MEDIUM', 'HARD'] as Difficulty[]).flatMap((x) => Array.from({ length: d[x] ?? 0 }, () => x));
     for (let i = diffs.length - 1; i > 0; i--) {

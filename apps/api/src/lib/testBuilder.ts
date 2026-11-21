@@ -12,14 +12,59 @@ export interface ModuleSpec {
 
 type Mix = Record<Difficulty, number>;
 
-const MIX: Record<'MIXED' | ModuleVariant, Mix> = {
-  MIXED: { EASY: 0.33, MEDIUM: 0.34, HARD: 0.33 },
-  STANDARD: { EASY: 0.33, MEDIUM: 0.34, HARD: 0.33 },
-  EASY: { EASY: 0.5, MEDIUM: 0.4, HARD: 0.1 },
-  HARD: { EASY: 0.1, MEDIUM: 0.4, HARD: 0.5 },
+/**
+ * Qiyinlik nisbati — real imtihondagidek, ayamasdan: oddiy test va 1-modulda ham qiyin savollar ko'p,
+ * adaptiv 2-modulning qiyin yo'nalishida oson savol deyarli yo'q.
+ */
+export const MIX: Record<'MIXED' | ModuleVariant, Mix> = {
+  MIXED: { EASY: 0.2, MEDIUM: 0.4, HARD: 0.4 },
+  STANDARD: { EASY: 0.2, MEDIUM: 0.4, HARD: 0.4 },
+  EASY: { EASY: 0.4, MEDIUM: 0.45, HARD: 0.15 },
+  HARD: { EASY: 0.05, MEDIUM: 0.35, HARD: 0.6 },
 };
 
 const DIFF_ORDER: Record<Difficulty, number> = { EASY: 0, MEDIUM: 1, HARD: 2 };
+const DIFFS: Difficulty[] = ['EASY', 'MEDIUM', 'HARD'];
+
+/**
+ * Qiyinliklar ketma-ketligi: nisbat butun modul bo'yicha aniq saqlanadi (domen ichida alohida yaxlitlansa,
+ * kichik domenlarda oson savollar ko'payib ketadi) va tekis aralashtiriladi.
+ */
+export function difficultySequence(count: number, mix: Mix): Difficulty[] {
+  const totals = distributeByWeight(count, DIFFS.map((d) => ({ id: d, weight: mix[d] })));
+  const used: Record<Difficulty, number> = { EASY: 0, MEDIUM: 0, HARD: 0 };
+  const seq: Difficulty[] = [];
+  for (let i = 0; i < count; i++) {
+    let best: Difficulty = 'MEDIUM';
+    let bestScore = -Infinity;
+    for (const d of DIFFS) {
+      if (used[d] >= (totals[d] ?? 0)) continue;
+      const score = ((totals[d] ?? 0) * (i + 1)) / count - used[d];
+      if (score > bestScore) {
+        bestScore = score;
+        best = d;
+      }
+    }
+    seq.push(best);
+    used[best]++;
+  }
+  return seq;
+}
+
+/** Navbatma-navbat: A B C A B A … — har biri o'z ulushicha, bir xil mavzu ketma-ket to'planib qolmaydi. */
+function roundRobin(counts: Array<[string, number]>): string[] {
+  const left = counts.map(([id, n]) => ({ id, n }));
+  const out: string[] = [];
+  while (left.some((x) => x.n > 0)) {
+    for (const x of left) {
+      if (x.n > 0) {
+        out.push(x.id);
+        x.n--;
+      }
+    }
+  }
+  return out;
+}
 
 /** Domen ulushlari va qiyinlik nisbati bo'yicha pool elementlari (oson -> qiyin tartibda). */
 export function poolItems(
@@ -28,27 +73,23 @@ export function poolItems(
   mix: Mix,
   filter?: { domainIds?: string[]; skillIds?: string[] },
 ): ModuleSpec['items'] {
+  const diffs = difficultySequence(count, mix);
   if (filter?.skillIds?.length) {
     const skills = filter.skillIds;
     const per = distributeByWeight(count, skills.map((id) => ({ id, weight: 1 })));
-    return skills.flatMap((sk) => {
-      const diffs = distributeByWeight(per[sk], (Object.keys(mix) as Difficulty[]).map((d) => ({ id: d, weight: mix[d] })));
-      const domain = TAXONOMY.find((d) => d.skills.some((s) => s.id === sk));
-      return (Object.keys(diffs) as Difficulty[]).flatMap((d) =>
-        Array.from({ length: diffs[d] }, () => ({ poolDomainId: domain?.id ?? null, poolSkillId: sk, poolDifficulty: d })),
-      );
-    }).sort((a, b) => DIFF_ORDER[a.poolDifficulty] - DIFF_ORDER[b.poolDifficulty]);
+    return roundRobin(skills.map((sk) => [sk, per[sk] ?? 0]))
+      .map((sk, i) => ({
+        poolDomainId: TAXONOMY.find((d) => d.skills.some((s) => s.id === sk))?.id ?? null,
+        poolSkillId: sk,
+        poolDifficulty: diffs[i],
+      }))
+      .sort((a, b) => DIFF_ORDER[a.poolDifficulty] - DIFF_ORDER[b.poolDifficulty]);
   }
   const domains = TAXONOMY.filter((d) => d.section === section && (!filter?.domainIds?.length || filter.domainIds.includes(d.id)));
   const perDomain = distributeByWeight(count, domains.map((d) => ({ id: d.id, weight: d.weight })));
-  const items: Array<{ poolDomainId: string; poolDifficulty: Difficulty }> = [];
-  for (const d of domains) {
-    const diffs = distributeByWeight(perDomain[d.id], (Object.keys(mix) as Difficulty[]).map((x) => ({ id: x, weight: mix[x] })));
-    for (const diff of Object.keys(diffs) as Difficulty[]) {
-      for (let i = 0; i < diffs[diff]; i++) items.push({ poolDomainId: d.id, poolDifficulty: diff });
-    }
-  }
-  return items.sort((a, b) => DIFF_ORDER[a.poolDifficulty] - DIFF_ORDER[b.poolDifficulty]);
+  return roundRobin(domains.map((d) => [d.id, perDomain[d.id] ?? 0]))
+    .map((domainId, i) => ({ poolDomainId: domainId, poolDifficulty: diffs[i] }))
+    .sort((a, b) => DIFF_ORDER[a.poolDifficulty] - DIFF_ORDER[b.poolDifficulty]);
 }
 
 export interface AutoTestInput {

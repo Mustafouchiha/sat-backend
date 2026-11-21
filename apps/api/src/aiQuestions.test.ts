@@ -6,6 +6,8 @@ let q: typeof import('./lib/aiQuestions');
 let tutor: typeof import('./lib/aiTutor');
 let catalog: typeof import('./lib/catalog');
 let fresh: typeof import('./lib/fresh');
+let jobs: typeof import('./lib/aiJobs');
+let builder: typeof import('./lib/testBuilder');
 beforeAll(async () => {
   process.env.DATABASE_URL ??= 'postgresql://test@localhost:5432/test';
   process.env.JWT_SECRET ??= 'test-secret-0123456789';
@@ -13,6 +15,8 @@ beforeAll(async () => {
   tutor = await import('./lib/aiTutor');
   catalog = await import('./lib/catalog');
   fresh = await import('./lib/fresh');
+  jobs = await import('./lib/aiJobs');
+  builder = await import('./lib/testBuilder');
 }, 60_000);
 
 type Gen = import('./lib/aiQuestions').GenQuestionT;
@@ -135,14 +139,14 @@ describe('AI tekshiruvchi javobini solishtirish', () => {
 });
 
 describe('AI reja va dublikatlar', () => {
-  it("aralash qiyinlik ~30/40/30, ko'nikmalar navbatma-navbat", () => {
+  it("aralash qiyinlik ~20/40/40 (real SAT kabi qiyinroq), ko'nikmalar navbatma-navbat", () => {
     const slots = q.planSlots(['A', 'B'], 'MIXED', 10, () => 0.42);
     expect(slots).toHaveLength(10);
     expect(slots.filter((s) => s.skillId === 'A')).toHaveLength(5);
     const count = (d: string) => slots.filter((s) => s.difficulty === d).length;
-    expect(count('EASY')).toBe(3);
+    expect(count('EASY')).toBe(2);
     expect(count('MEDIUM')).toBe(4);
-    expect(count('HARD')).toBe(3);
+    expect(count('HARD')).toBe(4);
     expect(q.planSlots(['A'], 'HARD', 3).every((s) => s.difficulty === 'HARD')).toBe(true);
     expect(q.planSlots([], 'MIXED', 3)).toEqual([]);
   });
@@ -223,5 +227,39 @@ describe('Telegram uchun matn', () => {
     // paragraf chegarasidan bo'linadi — hech narsa yo'qolmaydi
     expect(parts.join('\n\n')).toBe(text);
     expect(tutor.splitMessage('qisqa')).toEqual(['qisqa']);
+  });
+});
+
+describe('Test yaratishda AI rejasi va qiyinlik', () => {
+  const item = (order: number, over: Partial<{ templateId: string | null; poolDomainId: string | null; poolSkillId: string | null; poolDifficulty: 'EASY' | 'MEDIUM' | 'HARD' | null }> = {}) => ({
+    order,
+    templateId: null,
+    poolDomainId: 'MATH_GEO',
+    poolSkillId: null,
+    poolDifficulty: 'HARD' as const,
+    ...over,
+  });
+
+  it("domen bandlarida ko'nikmalar aralash navbat bilan, aniq savolli bandlar o'zgarmaydi", () => {
+    const items = [item(0), item(1), item(2, { templateId: 'fixed' }), item(3), item(4), item(5, { poolSkillId: 'MATH_ALG_SYS', poolDomainId: 'MATH_ALG', poolDifficulty: 'EASY' })];
+    const { slots, itemOrders } = jobs.slotsForItems('MATH', items, () => 0.3);
+    expect(itemOrders).toEqual([0, 1, 3, 4, 5]);
+    // Geometry domenining 4 ta ko'nikmasi takrorlanmasdan
+    expect(new Set(slots.slice(0, 4).map((x) => x.skillId)).size).toBe(4);
+    expect(slots.slice(0, 4).every((x) => x.skillId.startsWith('MATH_GEO_') && x.difficulty === 'HARD')).toBe(true);
+    expect(slots[4]).toEqual({ skillId: 'MATH_ALG_SYS', difficulty: 'EASY' });
+  });
+
+  it("testlar real SAT kabi qiyinroq: 1-modulda qiyin savol osondan 2 baravar ko'p, qiyin yo'nalishda oson savol deyarli yo'q", () => {
+    const mods = builder.buildAutoModules({ type: 'SECTION', sections: ['MATH'], adaptive: true });
+    const count = (m: (typeof mods)[number], d: string) => m.items.filter((x) => x.poolDifficulty === d).length;
+    const m1 = mods.find((m) => m.stage === 1)!;
+    const hard = mods.find((m) => m.variant === 'HARD')!;
+    const easy = mods.find((m) => m.variant === 'EASY')!;
+    expect(m1.items).toHaveLength(22);
+    expect(count(m1, 'HARD')).toBeGreaterThanOrEqual(count(m1, 'EASY') * 2);
+    expect(count(hard, 'HARD')).toBeGreaterThan(count(hard, 'MEDIUM'));
+    expect(count(hard, 'EASY')).toBeLessThanOrEqual(2);
+    expect(count(easy, 'HARD')).toBeGreaterThan(0);
   });
 });

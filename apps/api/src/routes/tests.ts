@@ -2,6 +2,8 @@ import type { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
+import { aiConfigured } from '../lib/aiClient';
+import { startTestAiJobs, testAiStatus, withinBudget } from '../lib/aiJobs';
 import { audit } from '../lib/audit';
 import { me, requireActive, requireAuth, requireRole } from '../lib/auth';
 import { ah, HttpError, notFound, parse } from '../lib/http';
@@ -84,7 +86,9 @@ testsRouter.get(
       include: listInclude,
       take: 200,
     });
-    res.json(tests.map(summary));
+    // AI savol yozayotgan/yozgan testlar holati
+    const ai = await testAiStatus(tests.map((t) => t.id));
+    res.json(tests.map((t) => ({ ...summary(t), ai: ai.get(t.id) ?? null })));
   }),
 );
 
@@ -143,10 +147,16 @@ testsRouter.post(
         skillIds: z.array(z.string()).optional(),
         difficulty: diffE.nullish(),
         isPublic: z.boolean().default(false),
+        /** Savollarni AI real SAT qiyinligida yangidan yozsin (tayyor bo'lgach testga qo'yiladi) */
+        ai: z.boolean().default(false),
       }),
       req.body,
     );
     const u = me(req);
+    if (body.ai) {
+      if (!aiConfigured()) throw new HttpError(501, "AI ulanmagan: Railway'da ANTHROPIC_API_KEY yo'q", 'AI_DISABLED');
+      if (!(await withinBudget())) throw new HttpError(429, "Bugungi AI byudjeti tugagan — sozlamalarda oshiring yoki ertaga urinib ko'ring", 'AI_BUDGET');
+    }
     const modules = buildAutoModules(body);
     const t = await prisma.test.create({
       data: {
@@ -159,8 +169,10 @@ testsRouter.post(
         modules: { create: modulesCreateInput(modules) },
       },
     });
-    await audit(u.id, 'CREATE_AUTO', 'test', t.id, { title: t.title, type: t.type });
-    res.status(201).json(t);
+    await audit(u.id, 'CREATE_AUTO', 'test', t.id, { title: t.title, type: t.type, ai: body.ai });
+    // Test darhol bank savollari bilan ishlaydi; AI yozgan savollar tayyor bo'lgach bandlarga qo'yiladi
+    const ai = body.ai ? await startTestAiJobs(t.id, u.id) : null;
+    res.status(201).json({ ...t, ai });
   }),
 );
 
