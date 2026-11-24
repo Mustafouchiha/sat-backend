@@ -3,10 +3,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
 import { aiConfigured } from '../lib/aiClient';
-import { startTestAiJobs, testAiStatus, withinBudget } from '../lib/aiJobs';
+import { startTestVariantJobs, testAiStatus, withinBudget } from '../lib/aiJobs';
 import { audit } from '../lib/audit';
 import { me, requireActive, requireAuth, requireRole } from '../lib/auth';
 import { ah, HttpError, notFound, parse } from '../lib/http';
+import { getSettings } from '../lib/settings';
+import { fixTestItems } from '../lib/testEngine';
+import { IMPORT_EXAMPLE, importSat } from '../lib/importSat';
 import { buildAutoModules, modulesCreateInput } from '../lib/testBuilder';
 
 export const testsRouter = Router();
@@ -147,13 +150,15 @@ testsRouter.post(
         skillIds: z.array(z.string()).optional(),
         difficulty: diffE.nullish(),
         isPublic: z.boolean().default(false),
-        /** Savollarni AI real SAT qiyinligida yangidan yozsin (tayyor bo'lgach testga qo'yiladi) */
+        /** English (R&W) savollarining bitta yangi variantini AI yozsin — hammaga bir xil (tayyor bo'lgach testga qo'yiladi) */
         ai: z.boolean().default(false),
       }),
       req.body,
     );
     const u = me(req);
     if (body.ai) {
+      if (!body.sections.includes('RW')) throw new HttpError(400, "AI faqat English (R&W) savollarining variantini yozadi — testda R&W bo'limi yo'q");
+      if (!(await getSettings()).ai.rwVariants) throw new HttpError(403, "English variantlari sozlamalarda o'chirilgan", 'AI_OFF');
       if (!aiConfigured()) throw new HttpError(501, "AI ulanmagan: Railway'da ANTHROPIC_API_KEY yo'q", 'AI_DISABLED');
       if (!(await withinBudget())) throw new HttpError(429, "Bugungi AI byudjeti tugagan — sozlamalarda oshiring yoki ertaga urinib ko'ring", 'AI_BUDGET');
     }
@@ -170,9 +175,34 @@ testsRouter.post(
       },
     });
     await audit(u.id, 'CREATE_AUTO', 'test', t.id, { title: t.title, type: t.type, ai: body.ai });
-    // Test darhol bank savollari bilan ishlaydi; AI yozgan savollar tayyor bo'lgach bandlarga qo'yiladi
-    const ai = body.ai ? await startTestAiJobs(t.id, u.id) : null;
+    // Bitta test — hammaga bir xil: savollar hozir bankdan bir marta tanlanib qotiriladi
+    await fixTestItems(t.id);
+    // English variantlari: AI har bir R&W savolning bitta yangi variantini yozadi; tayyor bo'lgach o'z joyiga qo'yiladi
+    const ai = body.ai ? await startTestVariantJobs(t.id, u.id) : null;
     res.status(201).json({ ...t, ai });
+  }),
+);
+
+/** Tayyor test yoki savollar JSON'i (yagona format): dryRun — faqat tekshirish. Test faqat hamma savol to'g'ri bo'lsa yaratiladi. */
+testsRouter.post(
+  '/import',
+  requireRole('OPERATOR'),
+  ah(async (req, res) => {
+    const body = parse(z.object({ json: z.unknown(), dryRun: z.boolean().default(false) }), req.body);
+    const u = me(req);
+    const report = await importSat(body.json, u.id, body.dryRun);
+    if (!body.dryRun && (report.created || report.test)) {
+      await audit(u.id, 'IMPORT_JSON', report.test ? 'test' : 'template', report.test?.id ?? null, { created: report.created, reused: report.reused, errors: report.errors.length });
+    }
+    res.json(report);
+  }),
+);
+
+testsRouter.get(
+  '/import/example',
+  requireRole('OPERATOR'),
+  ah(async (_req, res) => {
+    res.json(IMPORT_EXAMPLE);
   }),
 );
 

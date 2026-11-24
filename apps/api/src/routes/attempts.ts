@@ -5,6 +5,7 @@ import { canViewStudent } from '../lib/access';
 import { hasRole, isStaff, me, requireActive, requireAuth } from '../lib/auth';
 import { ah, forbidden, HttpError, notFound, parse } from '../lib/http';
 import { getTestState, saveTestAnswers, startNextModule, startTestAttempt, submitTestModule } from '../lib/testEngine';
+import { ratingBreakdown } from '../lib/effects';
 import { getVariants, reviewQuestion } from '../lib/variants';
 
 export const attemptsRouter = Router();
@@ -160,6 +161,8 @@ attemptsRouter.get(
         correct: attempt.correctCount,
         total: attempt.totalItems,
         ratingDelta: attempt.ratingDelta,
+        // test tugagach qo'shilgan / ayirilgan ball va reyting oldin → keyin
+        breakdown: ratingBreakdown(answers, attempt.meta),
       },
       modules: attempt.modules.map((m) => ({
         order: m.order,

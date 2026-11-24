@@ -35,6 +35,9 @@ aiRouter.get(
       ...(await chatState(u)),
       practice: { limit: staff ? null : s.studentDailyJobs, used: await studentJobsToday(u.id) },
       models: hasRole(u, 'OPERATOR') ? { chat: s.chatModel, gen: s.genModel, verify: s.verifyModel, list: AI_MODELS } : undefined,
+      /** AI noldan savol yozadimi; English variantlari testlarda */
+      questionGen: s.questionGen,
+      rwVariants: s.rwVariants,
     });
   }),
 );
@@ -128,7 +131,7 @@ aiRouter.post(
       // avto-nashr o'chiq bo'lsa ham o'quvchi o'zi uchun yaratilganlarini ishlaydi
       const rows = await prisma.questionTemplate.findMany({ where: { id: { in: job.templateIds }, status: { not: 'ARCHIVED' } } });
       jobRefs = rows.filter((t) => !seen.has(t.id));
-    } else if (fresh.length < 5 && aiConfigured() && (await withinBudget())) {
+    } else if (fresh.length < 5 && s.questionGen && aiConfigured() && (await withinBudget())) {
       const staff = hasRole(u, 'OPERATOR', 'TEACHER');
       const used = await studentJobsToday(u.id);
       if (staff || used < s.studentDailyJobs) {
@@ -187,6 +190,9 @@ aiRouter.post(
   '/generate',
   requireRole('OPERATOR'),
   ah(async (req, res) => {
+    if (!(await getSettings()).ai.questionGen) {
+      throw new HttpError(403, "AI savol yaratish o'chirilgan — savollar JSON orqali qo'shiladi (Testlar → JSON'dan)", 'AI_GEN_OFF');
+    }
     const body = parse(
       z
         .object({
@@ -269,7 +275,15 @@ aiRouter.get(
       sum(month),
       prisma.questionTemplate.groupBy({ by: ['status'], where: { tags: { has: 'ai' } }, _count: true }),
     ]);
-    const budgetUsd = (await getSettings()).ai.dailyBudgetUsd;
-    res.json({ configured: aiConfigured(), budgetUsd, today: t, month: m, bank: Object.fromEntries(aiQuestions.map((g) => [g.status, g._count])) });
+    const ai = (await getSettings()).ai;
+    res.json({
+      configured: aiConfigured(),
+      budgetUsd: ai.dailyBudgetUsd,
+      questionGen: ai.questionGen,
+      rwVariants: ai.rwVariants,
+      today: t,
+      month: m,
+      bank: Object.fromEntries(aiQuestions.map((g) => [g.status, g._count])),
+    });
   }),
 );

@@ -236,6 +236,8 @@ export interface BatchInput {
   studentContext?: string;
   /** Takrorlanmasligi kerak bo'lgan mavjud savollar */
   avoid: string[];
+  /** Variant rejimi: bankdagi asl savollar matni (shu tartibda har biriga bitta yangi variant) */
+  variants?: string[];
 }
 
 export interface BatchResult {
@@ -252,6 +254,15 @@ export function batchInstructions(inp: BatchInput): string {
     lines.push(
       `The SAMPLE above is from an earlier SAT test. Number its questions in order (1, 2, 3, ...), identify the skill and difficulty of each, then write new questions modelled on them: same skill, question type and difficulty, new context and numbers. Spread the new questions over different sample questions and set "basedOn".${used} If the sample contains questions from the other section, ignore them. Put the skills you identified, in Uzbek, into "topics".`,
     );
+  }
+  if (inp.variants?.length) {
+    lines.push(
+      `VARIANT MODE. Below are ${inp.variants.length} original questions from the question bank. For each one, in the same order, write ONE new variant: ` +
+        'the same skill, question type, stem wording and difficulty, but a new passage on a different topic and new answer choices. ' +
+        "Do not reuse the original's sentences, names or facts. The variant must have exactly one defensibly correct answer.",
+    );
+    inp.variants.forEach((v, i) => lines.push(`--- Original ${i + 1} ---
+${v}`));
   }
   if (inp.slots?.length) {
     lines.push('Plan — one question per line, in this order:');
@@ -368,7 +379,8 @@ export type CheckResult =
   | { ok: false; reason: string };
 
 /** AI savolini tizim shabloniga aylantirish va tekshirish (o'zgaruvchisiz, bitta variant). */
-export function checkGenerated(section: Section, q: GenQuestionT, fallbackSkillId?: string): CheckResult {
+/** opts.shuffle — variantlar aralashtirilsinmi (standart: R&W ha, Math yo'q; import qilingan testlarda tartib saqlanadi). */
+export function checkGenerated(section: Section, q: GenQuestionT, fallbackSkillId?: string, opts: { shuffle?: boolean } = {}): CheckResult {
   let sk = skillById(q.skillId);
   if (!sk || sk.section !== section) sk = fallbackSkillId ? skillById(fallbackSkillId) : null;
   if (!sk || sk.section !== section) return { ok: false, reason: `Noma'lum ko'nikma: ${q.skillId}` };
@@ -384,7 +396,7 @@ export function checkGenerated(section: Section, q: GenQuestionT, fallbackSkillI
     if (new Set(choices.map(normChoice)).size !== 4) return { ok: false, reason: 'Variantlar takrorlangan' };
     if (q.correctIndex === null || q.correctIndex < 0 || q.correctIndex > 3) return { ok: false, reason: "To'g'ri javob ko'rsatilmagan" };
     // R&W: variantlar aralashtiriladi (AI to'g'ri javobni ko'pincha bir joyga qo'yadi); Math: o'sish tartibi saqlanadi
-    answer = { kind: 'MCQ_TEXT', choices, correctIndex: q.correctIndex, shuffle: section === 'RW' };
+    answer = { kind: 'MCQ_TEXT', choices, correctIndex: q.correctIndex, shuffle: opts.shuffle ?? section === 'RW' };
   } else {
     const p = parseSpr(q.sprAnswer ?? '');
     if (!p.valid || p.value === undefined) return { ok: false, reason: `SPR javobi SAT formatiga mos emas: ${q.sprAnswer ?? '—'}` };

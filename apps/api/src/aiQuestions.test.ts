@@ -263,3 +263,57 @@ describe('Test yaratishda AI rejasi va qiyinlik', () => {
     expect(count(easy, 'HARD')).toBeGreaterThan(0);
   });
 });
+
+describe("JSON import (tayyor savollar va testlar)", () => {
+  let imp: typeof import('./lib/importSat');
+  let eff: typeof import('./lib/effects');
+  beforeAll(async () => {
+    imp = await import('./lib/importSat');
+    eff = await import('./lib/effects');
+  }, 60_000);
+
+  it("ko'nikma id yoki nomi bo'yicha topiladi", () => {
+    expect(imp.resolveSkill('MATH_ALG_LIN1')?.id).toBe('MATH_ALG_LIN1');
+    expect(imp.resolveSkill('  transitions ')?.id).toBe('RW_EOI_TRANS');
+    expect(imp.resolveSkill('Circles')?.section).toBe('MATH');
+    expect(imp.resolveSkill('Biology')).toBeNull();
+  });
+
+  it("MCQ: harf yoki variant matni; tartib saqlanadi (aralashtirilmaydi)", () => {
+    const base = { skill: 'RW_EOI_TRANS', difficulty: 'MEDIUM' as const, passage: 'Rain fell for days. ______ the river rose.', question: 'Which choice completes the text with the most logical transition?', choices: ['As a result,', 'However,', 'For example,', 'Similarly,'], explanation: 'Cause and effect.' };
+    const a = imp.convertQuestion({ ...base, answer: 'A' });
+    const b = imp.convertQuestion({ ...base, answer: 'As a result,' });
+    expect(a.ok && b.ok).toBe(true);
+    if (!a.ok) return;
+    expect(a.checked.spec.answer).toMatchObject({ kind: 'MCQ_TEXT', correctIndex: 0, shuffle: false });
+    expect(imp.convertQuestion({ ...base, answer: 'E' })).toMatchObject({ ok: false });
+    // English savolida variantlar majburiy
+    expect(imp.convertQuestion({ ...base, choices: null, answer: '5' })).toMatchObject({ ok: false });
+  });
+
+  it('Math SPR (variantlarsiz) va bo\'lim mosligi', () => {
+    const q = { skill: 'MATH_ADV_EQ', difficulty: 'HARD' as const, question: 'What is the positive solution to $x^{2} - 5x - 14 = 0$?', answer: 7, explanation: '' };
+    const c = imp.convertQuestion(q);
+    expect(c.ok).toBe(true);
+    if (c.ok) expect(c.checked.spec.answer).toMatchObject({ kind: 'SPR', correct: '7' });
+    expect(imp.convertQuestion(q, 'RW')).toMatchObject({ ok: false });
+  });
+
+  it("noto'g'ri JSON va namuna formati (dryRun — bazaga yozilmaydi)", async () => {
+    const bad = await imp.importSat('{ not json', 'u1', true);
+    expect(bad.errors[0].reason).toMatch(/JSON xato/);
+    const ok = await imp.importSat(imp.IMPORT_EXAMPLE, 'u1', true);
+    expect(ok).toMatchObject({ kind: 'test', dryRun: true, total: 3, errors: [] });
+    const broken = structuredClone(imp.IMPORT_EXAMPLE) as { modules: Array<{ questions: Array<Record<string, unknown>> }> };
+    broken.modules[1].questions[0].answer = 'Z';
+    const r = await imp.importSat(broken, 'u1', true);
+    expect(r.errors).toHaveLength(1);
+    expect(r.errors[0].path).toBe('modules[1].questions[0]');
+  });
+
+  it("ball tahlili: qo'shilgan, ayirilgan, reyting oldin → keyin", () => {
+    const b = eff.ratingBreakdown([{ ratingDelta: 12 }, { ratingDelta: -8 }, { ratingDelta: null }, { ratingDelta: 5 }], { ratingBefore: 1210, ratingAfter: 1220 });
+    expect(b).toEqual({ gained: 17, lost: -8, before: 1210, after: 1220 });
+    expect(eff.ratingBreakdown([], null)).toEqual({ gained: 0, lost: 0, before: null, after: null });
+  });
+});

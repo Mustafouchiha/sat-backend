@@ -81,6 +81,13 @@ export interface AiConfig {
   studentDailyJobs: number;
   /** Kunlik AI xarajati chegarasi (USD, chat + savol yaratish). Yetganda AI ertagacha to'xtaydi; 0 — cheklovsiz */
   dailyBudgetUsd: number;
+  /**
+   * AI noldan savol yozadimi (generator sahifasi, avto-to'ldirish, «Yangi savollar», shablon muharriridagi AI).
+   * O'chiq: savollar faqat JSON import orqali qo'shiladi, AI pulni faqat chatga sarflaydi.
+   */
+  questionGen: boolean;
+  /** Test yaratilganda English (R&W) savollarining bitta yangi variantini AI yozadi — hamma o'quvchiga bir xil */
+  rwVariants: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -132,6 +139,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
     refillDailyJobs: 10,
     studentDailyJobs: 3,
     dailyBudgetUsd: 5,
+    // Egasi: «AI faqat chat va English variantlari uchun — ko'p pul ketadi»; savollar JSON orqali qo'shiladi
+    questionGen: false,
+    rwVariants: true,
   },
 };
 

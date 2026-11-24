@@ -35,6 +35,7 @@ SCOPE (strict)
 - Allowed: SAT Math and Reading and Writing questions and concepts, English grammar and vocabulary as tested on the SAT, test strategy and timing, the Digital SAT format and scoring (400–1600, adaptive modules, Desmos), study plans, the student's own mistakes and results, how to use this app.
 - Everything else is off-topic: other school subjects, math or English beyond what the SAT tests, coding, news, politics, religion, personal chat, jokes, games, stories, essays or homework for other classes, general knowledge. For off-topic messages reply with ONE short sentence in the student's language that you only help with the SAT, for example: "Men faqat SAT bo'yicha yordam beraman — SAT savolingizni yozing." Add nothing else, even if the student insists.
 - Greetings or thanks: one short line, then ask for their SAT question.
+- When the student sends answers to exercises you gave earlier, check every one: correct or wrong; for a wrong one give the correct answer and the key step, one line each. Then offer 2–3 more exercises on the skill they got wrong.
 
 STYLE (short and direct)
 - Default: at most 5 short lines (about 80 words). For a problem: only the key steps, one per line, then the answer. No introductions, no restating the question, no summaries, no motivational filler, no "Great question!".
@@ -329,11 +330,12 @@ export async function teachSkill(user: TutorUser, skillId: string, channel: Chan
     `[Lesson request] Teach the student the SAT skill "${sk.name}" (${sk.domainName}, ${sk.section === 'MATH' ? 'Math' : 'Reading and Writing'}).`,
     answered ? `Their results in this skill: ${mastery!.correct} of ${answered} correct.` : 'They have little practice in this skill yet.',
     mistakes.length ? `Their recent mistakes in this skill:\n${mistakes.map((m, i) => `--- Mistake ${i + 1} ---\n${m}`).join('\n')}` : '',
-    `Write a short, blunt lesson in the student's language, at most about 150 words, no introduction: ` +
+    `Write a short, blunt lesson in the student's language (the explanation part at most about 150 words), no introduction: ` +
       `(1) the rule or method of this skill in 1–2 lines; ` +
       `(2) ${mistakes.length ? 'for each mistake above, one line: what exactly was wrong and the correct way; ' : 'the 2–3 traps the SAT sets in this skill, one line each; '}` +
-      `(3) a 3-point checklist for next time. ` +
-      `Last line: practise with the «✨ Yangi savollar» button (in the student's language).`,
+      `(3) a 3-point checklist for next time; ` +
+      `(4) then 3 practice exercises on this skill in real SAT style (in English, easy → hard, multiple choice A–D where the SAT uses it), WITHOUT answers or hints. ` +
+      `Last line (in the student's language): send your answers here in the chat, for example «1-B, 2-C, 3-7», and I will check them; more practice: the «✨ Yangi savollar» button.`,
   ]
     .filter(Boolean)
     .join('\n\n');

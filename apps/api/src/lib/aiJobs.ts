@@ -4,6 +4,7 @@ import { prisma } from '../db';
 import { aiConfigured, usageCost, totalIn, type Usage } from './aiClient';
 import {
   answersMatch,
+  questionAsText,
   checkGenerated,
   existingStems,
   generateBatch,
@@ -16,6 +17,7 @@ import {
   type Slot,
 } from './aiQuestions';
 import { invalidateCatalog } from './catalog';
+import { getVariant, stableSeed } from './variants';
 import type { Shortage } from './fresh';
 import { HttpError } from './http';
 import { getSettings } from './settings';
@@ -30,7 +32,8 @@ export type JobReason = 'admin' | 'student' | 'refill' | 'test';
 const PRIORITY: Record<JobReason, number> = { student: 0, admin: 1, test: 2, refill: 3 };
 
 export interface JobInput {
-  mode: 'topic' | 'sample';
+  /** topic — mavzu bo'yicha; sample — eski test namunasi; variant — bankdagi English savolning yangi varianti (test uchun) */
+  mode: 'topic' | 'sample' | 'variant';
   skillIds?: string[];
   domainId?: string | null;
   difficulty?: Difficulty | 'MIXED';
@@ -44,6 +47,8 @@ export interface JobInput {
   studentContext?: string;
   /** Test moduli uchun: har bir reja bandi qaysi test bandiga (order) qo'yiladi */
   itemOrders?: number[];
+  /** Variant rejimi: asl savollar (matni bilan) — har biriga bitta variant */
+  sources?: Array<{ templateId: string; skillId: string; difficulty: Difficulty; text: string }>;
 }
 
 export interface JobLogItem {
@@ -163,8 +168,16 @@ async function runJob(id: string): Promise<void> {
 
   const skillIds = input.skillIds?.length ? input.skillIds : skillsOf(job.section, input.domainId);
   const slots: Slot[] =
-    input.mode === 'topic' ? (input.slots?.length ? input.slots : planSlots(skillIds, input.difficulty ?? 'MIXED', input.count)) : [];
-  const avoid = await existingStems(job.section, input.mode === 'topic' ? [...new Set(slots.map((x) => x.skillId))] : skillsOf(job.section), 20);
+    input.mode === 'variant'
+      ? (input.sources ?? []).map((x) => ({ skillId: x.skillId, difficulty: x.difficulty }))
+      : input.mode === 'topic'
+        ? input.slots?.length
+          ? input.slots
+          : planSlots(skillIds, input.difficulty ?? 'MIXED', input.count)
+        : [];
+  // variantda asl savollarning o'zi beriladi — bankdagi boshqa savollar ro'yxati kerak emas
+  const avoid =
+    input.mode === 'variant' ? [] : await existingStems(job.section, input.mode === 'topic' ? [...new Set(slots.map((x) => x.skillId))] : skillsOf(job.section), 20);
 
   const log: JobLogItem[] = [];
   const templateIds: string[] = [];
@@ -216,6 +229,7 @@ async function runJob(id: string): Promise<void> {
         sample: input.mode === 'sample' ? { text: input.text, files, usedBasedOn: [...usedBasedOn] } : undefined,
         note: input.note,
         studentContext: input.studentContext,
+        variants: input.mode === 'variant' ? (input.sources ?? []).slice(done, done + n).map((x) => x.text) : undefined,
         avoid: [...avoid, ...log.filter((l) => l.templateId).map((l) => l.title)],
       });
       addUsage(usage, gen.model, gen.usage);
@@ -342,28 +356,47 @@ async function attachToTestModule(testModuleId: string, slotTemplates: Array<str
   return ops.length;
 }
 
-/** Test yaratilganda har bir modul uchun AI vazifa: real SAT qiyinligidagi yangi savollar, tayyor bo'lgach testga qo'yiladi. */
-export async function startTestAiJobs(testId: string, createdById: string): Promise<{ jobs: number; questions: number }> {
+/**
+ * Test yaratilganda: English (R&W) modullaridagi har bir savolning BITTA yangi variantini AI yozadi va testga qo'yadi —
+ * hamma o'quvchiga bir xil (har kimga alohida yozilsa, AI'ga ko'p pul ketadi). Math'ga AI kerak emas: sonlar har
+ * o'quvchiga o'zi o'zgaradi. Avval savollar bankdan qotirilgan bo'lishi kerak (fixTestItems).
+ */
+export async function startTestVariantJobs(testId: string, createdById: string): Promise<{ jobs: number; questions: number }> {
   const modules = await prisma.testModule.findMany({
-    where: { testId },
+    where: { testId, section: 'RW' },
     orderBy: [{ order: 'asc' }, { variant: 'asc' }],
     include: { items: { orderBy: { order: 'asc' } } },
   });
   let jobs = 0;
   let questions = 0;
   for (const m of modules) {
-    const { slots, itemOrders } = slotsForItems(m.section, m.items);
-    if (!slots.length) continue;
-    await createJob({
-      section: m.section,
-      reason: 'test',
-      createdById,
-      testId,
-      testModuleId: m.id,
-      input: { mode: 'topic', slots, itemOrders, count: slots.length },
+    const fixed = m.items.filter((it) => it.templateId);
+    const templates = await prisma.questionTemplate.findMany({
+      where: { id: { in: fixed.map((it) => it.templateId!) } },
+      select: { id: true, version: true, skillId: true, difficulty: true },
     });
+    const byId = new Map(templates.map((t) => [t.id, t]));
+    const sources: NonNullable<JobInput['sources']> = [];
+    const itemOrders: number[] = [];
+    for (const it of fixed) {
+      const t = byId.get(it.templateId!);
+      if (!t) continue;
+      // o'quvchilar ko'radigan aynan o'sha ko'rinish (barqaror seed) asos qilib olinadi
+      const seed = await stableSeed(t.id, t.version, it.id);
+      if (seed === null) continue;
+      const v = await getVariant({ templateId: t.id, templateVersion: t.version, seed });
+      sources.push({
+        templateId: t.id,
+        skillId: t.skillId,
+        difficulty: t.difficulty,
+        text: `${questionAsText({ passage: v.passage, stem: v.stem, choices: v.choices?.map((c) => c.text), svg: v.svg })}\nCorrect answer: ${v.correctDisplay}`,
+      });
+      itemOrders.push(it.order);
+    }
+    if (!sources.length) continue;
+    await createJob({ section: 'RW', reason: 'test', createdById, testId, testModuleId: m.id, input: { mode: 'variant', sources, itemOrders, count: sources.length } });
     jobs++;
-    questions += slots.length;
+    questions += sources.length;
   }
   return { jobs, questions };
 }
@@ -401,7 +434,8 @@ function tashkentDayStart(): Date {
 export async function requestRefill(shortages: Shortage[]): Promise<void> {
   if (!aiConfigured() || !shortages.length) return;
   const s = (await getSettings()).ai;
-  if (!s.autoRefill || s.refillDailyJobs <= 0 || !(await withinBudget())) return;
+  // AI noldan savol yozish o'chiq bo'lsa (standart) — avto-to'ldirish ham yo'q
+  if (!s.questionGen || !s.autoRefill || s.refillDailyJobs <= 0 || !(await withinBudget())) return;
   let left = s.refillDailyJobs - (await prisma.aiJob.count({ where: { reason: 'refill', createdAt: { gte: tashkentDayStart() } } }));
   if (left <= 0) return;
   // Shu mavzuga yaqinda (6 soat) har qanday AI vazifa bo'lgan bo'lsa — qayta yaratmaymiz (o'quvchi/admin vazifasi ham hisob)

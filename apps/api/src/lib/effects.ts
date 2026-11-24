@@ -268,3 +268,37 @@ export async function syncAchievements(): Promise<void> {
     ),
   );
 }
+
+/**
+ * Test tugagach (test va kunlik test): javob berilgan barcha savollar bo'yicha reyting, mastery va XP bir martada.
+ * Test ichida ball ko'rinmaydi va o'zgarmaydi. Natija sahifasi uchun oldingi va yangi reyting meta'ga yoziladi.
+ */
+export async function applyDeferredEffects(attemptId: string): Promise<EarnedAchievement[]> {
+  const attempt = await prisma.attempt.findUniqueOrThrow({ where: { id: attemptId }, select: { userId: true, meta: true } });
+  const rows = await prisma.attemptAnswer.findMany({
+    where: { attemptId, answer: { not: null }, isCorrect: { not: null } },
+    orderBy: { order: 'asc' },
+  });
+  const before = await ensureRatings(attempt.userId);
+  const ratingBefore = displayRating('OVERALL', before.OVERALL.rating);
+  const eff = rows.length
+    ? await applyEffects(
+        attempt.userId,
+        rows.map((r) => ({ templateId: r.templateId, correct: !!r.isCorrect, timeMs: r.timeSpentMs })),
+      )
+    : null;
+  const meta = { ...((attempt.meta ?? {}) as Record<string, unknown>), ratingBefore, ratingAfter: eff?.overallRating ?? ratingBefore };
+  await prisma.$transaction([
+    ...rows.map((r, i) => prisma.attemptAnswer.update({ where: { id: r.id }, data: { ratingDelta: eff?.perItem[i] ?? 0 } })),
+    prisma.attempt.update({ where: { id: attemptId }, data: { ratingDelta: eff?.overallDelta ?? 0, meta } }),
+  ]);
+  return eff?.achievements ?? [];
+}
+
+/** Natija sahifasi: to'g'ri javoblar uchun qo'shilgan, xatolar uchun ayirilgan ball va reyting oldin → keyin. */
+export function ratingBreakdown(rows: Array<{ ratingDelta: number | null }>, meta: unknown) {
+  const gained = rows.reduce((s, r) => s + Math.max(0, r.ratingDelta ?? 0), 0);
+  const lost = rows.reduce((s, r) => s + Math.min(0, r.ratingDelta ?? 0), 0);
+  const m = (meta ?? {}) as { ratingBefore?: number; ratingAfter?: number };
+  return { gained, lost, before: m.ratingBefore ?? null, after: m.ratingAfter ?? null };
+}

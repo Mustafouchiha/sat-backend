@@ -4,12 +4,12 @@ import { prisma } from '../db';
 import type { AuthUser } from './auth';
 import { getCatalog, pickFromPool, type CatalogItem } from './catalog';
 import { reportShortages, seenTemplates } from './fresh';
-import { addXp, applyEffects, checkAchievements } from './effects';
+import { addXp, applyDeferredEffects, checkAchievements, type EarnedAchievement } from './effects';
 import { HttpError, notFound } from './http';
 import { notifyUser } from './notify';
 import { computeScaled } from './scoring';
 import { getSettings } from './settings';
-import { getVariants, grade, pickWorkingSeed, publicQuestion } from './variants';
+import { getVariants, grade, pickWorkingSeed, publicQuestion, stableSeed } from './variants';
 
 /** Taymer serverda: muddatdan keyin shuncha vaqt ichida kelgan javoblar qabul qilinadi (tarmoq kechikishi). */
 export const GRACE_MS = 15_000;
@@ -67,7 +67,8 @@ async function resolveItems(
       ref = picked;
     }
     if (!ref) continue;
-    const seed = await pickWorkingSeed(ref.id, ref.version);
+    // English savol hammaga aynan bir xil (ismlar, variantlar tartibi); Math'da sonlar har o'quvchiga o'zi
+    const seed = module.section === 'RW' ? await stableSeed(ref.id, ref.version, item.id) : await pickWorkingSeed(ref.id, ref.version);
     if (seed === null) continue;
     used.add(ref.id);
     rows.push({
@@ -83,11 +84,39 @@ async function resolveItems(
   return rows;
 }
 
+/**
+ * «Bitta test — hammaga bir xil»: bandlardagi pool (domen/qiyinlik) o'rniga bankdan aniq savol tanlab qo'yadi,
+ * test ichida takrorlanmasdan. Yangi test yaratilganda va eski testlarda birinchi ishlanganda chaqiriladi.
+ */
+export async function fixTestItems(testId: string): Promise<number> {
+  const test = await loadTest(testId);
+  const catalog = await getCatalog();
+  const used = new Set(test.modules.flatMap((m) => m.items.map((i) => i.templateId).filter((x): x is string => !!x)));
+  let fixed = 0;
+  for (const m of test.modules) {
+    for (const it of m.items) {
+      if (it.templateId) continue;
+      const pick = pickFromPool(catalog, { section: m.section, domainId: it.poolDomainId, skillId: it.poolSkillId, difficulty: it.poolDifficulty }, used);
+      if (!pick) continue;
+      // bir vaqtda ikki o'quvchi boshlasa — faqat birinchisi yozadi
+      const r = await prisma.testModuleItem.updateMany({ where: { id: it.id, templateId: null }, data: { templateId: pick.id } });
+      if (r.count) fixed++;
+      used.add(pick.id);
+    }
+  }
+  return fixed;
+}
+
 async function createAttemptModule(
   attemptId: string,
-  tm: TestModule & { items: TestModuleItem[] },
+  tmIn: TestModule & { items: TestModuleItem[] },
   start: boolean,
 ): Promise<void> {
+  let tm = tmIn;
+  if (tm.items.some((i) => !i.templateId)) {
+    await fixTestItems(tm.testId);
+    tm = { ...tm, items: await prisma.testModuleItem.findMany({ where: { moduleId: tm.id }, orderBy: { order: 'asc' } }) };
+  }
   const existing = await prisma.attemptAnswer.findMany({ where: { attemptId }, select: { templateId: true, order: true } });
   const used = new Set(existing.map((r) => r.templateId));
   const startOrder = existing.length ? Math.max(...existing.map((r) => r.order)) + 1 : 0;
@@ -266,18 +295,9 @@ export async function submitTestModule(attemptId: string, moduleOrder: number, u
   const graded = rows.map((r, i) => ({ row: r, correct: grade(variants[i], r.answer), answered: !!r.answer }));
   const correctCount = graded.filter((g) => g.correct).length;
   const answered = graded.filter((g) => g.answered);
-  const eff = await applyEffects(
-    user.id,
-    answered.map((g) => ({ templateId: g.row.templateId, correct: g.correct, timeMs: g.row.timeSpentMs })),
-  );
-  const deltaById = new Map(answered.map((g, i) => [g.row.id, eff.perItem[i] ?? 0]));
+  // Reyting, mastery va XP faqat test tugagach (finalizeTest): test ichida ball ko'rinmaydi va o'zgarmaydi
   await prisma.$transaction([
-    ...graded.map((g) =>
-      prisma.attemptAnswer.update({
-        where: { id: g.row.id },
-        data: { isCorrect: g.correct, ratingDelta: g.answered ? deltaById.get(g.row.id) : null },
-      }),
-    ),
+    ...graded.map((g) => prisma.attemptAnswer.update({ where: { id: g.row.id }, data: { isCorrect: g.correct } })),
     prisma.attemptModule.update({ where: { id: am.id }, data: { correctCount, total: rows.length } }),
     prisma.attempt.update({
       where: { id: attemptId },
@@ -285,22 +305,21 @@ export async function submitTestModule(attemptId: string, moduleOrder: number, u
         correctCount: { increment: correctCount },
         answeredCount: { increment: answered.length },
         mistakes: { increment: rows.length - correctCount },
-        ratingDelta: { increment: eff.overallDelta },
       },
     }),
   ]);
 
   // keyingi modul
   if (!am.attempt.testId) {
-    await finalizeTest(attemptId);
-    return { finished: true, auto, achievements: eff.achievements };
+    const achievements = await finalizeTest(attemptId);
+    return { finished: true, auto, achievements };
   }
   const test = await loadTest(am.attempt.testId);
   const orders = slotOrders(test);
   const nextOrder = orders[orders.indexOf(am.order) + 1];
   if (nextOrder === undefined) {
-    await finalizeTest(attemptId);
-    return { finished: true, auto, achievements: eff.achievements };
+    const achievements = await finalizeTest(attemptId);
+    return { finished: true, auto, achievements };
   }
   const cands = test.modules.filter((m) => m.order === nextOrder);
   let next = cands[0];
@@ -312,7 +331,7 @@ export async function submitTestModule(attemptId: string, moduleOrder: number, u
   const sectionChanged = next.section !== am.section;
   await createAttemptModule(attemptId, next, !sectionChanged);
   if (sectionChanged) await prisma.attempt.update({ where: { id: attemptId }, data: { status: 'BREAK' } });
-  return { finished: false, auto, break: sectionChanged, achievements: eff.achievements };
+  return { finished: false, auto, break: sectionChanged, achievements: [] as EarnedAchievement[] };
 }
 
 /** Tanaffusdan keyin keyingi modulni boshlash (taymer shu paytdan boshlanadi). */
@@ -334,12 +353,13 @@ export async function startNextModule(attemptId: string, user: AuthUser) {
 }
 
 /** Test yakuni: bo'lim ballari (200–800), jami (400–1600), XP, bildirishnoma. */
-export async function finalizeTest(attemptId: string): Promise<void> {
+export async function finalizeTest(attemptId: string): Promise<EarnedAchievement[]> {
   const claim = await prisma.attempt.updateMany({
     where: { id: attemptId, status: { not: 'FINISHED' } },
     data: { status: 'FINISHED', finishedAt: new Date() },
   });
-  if (!claim.count) return;
+  if (!claim.count) return [];
+  const achievements = await applyDeferredEffects(attemptId);
   const attempt = await prisma.attempt.findUniqueOrThrow({
     where: { id: attemptId },
     include: {
@@ -378,7 +398,7 @@ export async function finalizeTest(attemptId: string): Promise<void> {
   });
   const s = await getSettings();
   await addXp(attempt.userId, s.xp.testFinish);
-  await checkAchievements(attempt.userId);
+  achievements.push(...(await checkAchievements(attempt.userId)));
 
   const hidden = attempt.assignment?.resultVisibility === 'AFTER_DUE' && attempt.assignment.dueAt && attempt.assignment.dueAt > new Date();
   if (!hidden) {
@@ -392,4 +412,5 @@ export async function finalizeTest(attemptId: string): Promise<void> {
       path: `/attempt/${attemptId}/result`,
     }, 'RESULT_READY');
   }
+  return achievements;
 }

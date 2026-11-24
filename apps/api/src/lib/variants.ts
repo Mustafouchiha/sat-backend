@@ -1,5 +1,6 @@
 import {
   generateVariant,
+  hashString,
   isAnswerCorrect,
   parseSpec,
   randomSeed,
@@ -117,6 +118,25 @@ export function reviewQuestion(v: Variant, templateId: string) {
     correctDisplay: v.correctDisplay,
     explanation: v.explanation,
   };
+}
+
+/**
+ * Barqaror seed: bir xil kalit (masalan test bandi id'si) uchun har doim bir xil variant —
+ * testdagi English savol hamma o'quvchiga aynan bir xil (ismlar, javob variantlari tartibi).
+ */
+export async function stableSeed(templateId: string, version: number, key: string): Promise<number | null> {
+  const spec = await getSpec(templateId, version);
+  for (let k = 0; k < 10; k++) {
+    const seed = (hashString(`${key}:${k}`) % 2147483646) + 1;
+    try {
+      const v = generateVariant(spec, seed);
+      variantCache.set(`${templateId}:${version}:${seed}`, v);
+      return seed;
+    } catch {
+      // keyingi kalit
+    }
+  }
+  return null;
 }
 
 /**

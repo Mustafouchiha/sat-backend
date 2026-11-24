@@ -3,7 +3,7 @@ import { applyDailyCompletion, displayRating, tashkentDate } from '@sat/shared';
 import { prisma } from '../db';
 import type { AuthUser } from './auth';
 import { filterCatalog, getCatalog, type CatalogItem } from './catalog';
-import { addXp, applyEffects, checkAchievements, type EarnedAchievement } from './effects';
+import { addXp, applyDeferredEffects, applyEffects, checkAchievements, ratingBreakdown, type EarnedAchievement } from './effects';
 import { seenTemplates } from './fresh';
 import { HttpError, notFound } from './http';
 import { getSettings } from './settings';
@@ -12,6 +12,13 @@ import { getVariant, grade, pickWorkingSeed, publicQuestion, reviewQuestion } fr
 
 /** Mashq, kunlik test, takrorlash, Puzzle Rush va duel — savollar birma-bir, darhol natija bilan. */
 export const SESSION_MODES: AttemptMode[] = ['PRACTICE', 'REVIEW', 'DAILY', 'RUSH', 'DUEL'];
+
+/**
+ * Imtihon rejimi (egasi: «test ichida ballni ko'rsatmasin»): javob to'g'rimi, ball va to'g'ri javob test tugagach
+ * ko'rsatiladi, reyting ham shunda qo'shiladi. Mashq, takrorlash, Rush va duelda — darhol.
+ */
+export const DEFERRED_MODES: AttemptMode[] = ['DAILY'];
+const isDeferred = (mode: AttemptMode) => DEFERRED_MODES.includes(mode);
 
 export interface RushMeta {
   lives: number;
@@ -94,8 +101,14 @@ export async function getSessionState(attemptId: string, user: AuthUser): Promis
     lives: livesLeft(attempt),
     ratingDelta: attempt.ratingDelta,
     duelId: attempt.duelId,
+    /** Imtihon rejimi: test tugaguncha natija ko'rsatilmaydi */
+    hidden: isDeferred(attempt.mode) && attempt.status !== 'FINISHED',
   };
-  if (attempt.status === 'FINISHED') return { ...base, question: null };
+  if (attempt.status === 'FINISHED') {
+    const rows = await prisma.attemptAnswer.findMany({ where: { attemptId }, select: { ratingDelta: true } });
+    return { ...base, question: null, breakdown: ratingBreakdown(rows, attempt.meta) };
+  }
+  if (base.hidden) Object.assign(base, { correct: null, mistakes: null, ratingDelta: 0 });
 
   const row = await prisma.attemptAnswer.findFirst({
     where: { attemptId, answeredAt: null },
@@ -110,6 +123,8 @@ export async function getSessionState(attemptId: string, user: AuthUser): Promis
 }
 
 export interface AnswerResult {
+  /** Imtihon rejimi: javob saqlandi, natija test tugagach */
+  hidden?: boolean;
   correct: boolean;
   correctLabel?: string;
   correctDisplay: string;
@@ -139,8 +154,26 @@ export async function answerSession(
   const v = await getVariant(row);
   const ref = { templateId: row.templateId, templateVersion: row.templateVersion, seed: row.seed };
 
+  const hiddenResult = (finished: boolean, achievements: EarnedAchievement[] = [], expired = false): AnswerResult => ({
+    hidden: true,
+    correct: false,
+    correctDisplay: '',
+    ratingDelta: 0,
+    rating: 0,
+    finished,
+    lives: null,
+    achievements,
+    ...(expired ? { expired } : {}),
+    ref,
+    answerId: row.id,
+  });
+
   // takroriy so'rov (tarmoq qayta yuborgan) — saqlangan natijani qaytaramiz
   if (row.answeredAt) {
+    if (isDeferred(attempt.mode)) {
+      const fresh = await prisma.attempt.findUniqueOrThrow({ where: { id: attemptId } });
+      return hiddenResult(fresh.status === 'FINISHED');
+    }
     const ratings = await ensureRatings(user.id);
     const fresh = await prisma.attempt.findUniqueOrThrow({ where: { id: attemptId } });
     return {
@@ -159,7 +192,8 @@ export async function answerSession(
   }
   if (attempt.status !== 'IN_PROGRESS') throw new HttpError(409, 'Sessiya yakunlangan', 'FINISHED');
   if (attempt.deadlineAt && Date.now() > attempt.deadlineAt.getTime() + 5000) {
-    await finishSession(attempt.id);
+    const earned = await finishSession(attempt.id);
+    if (isDeferred(attempt.mode)) return hiddenResult(true, earned, true);
     const ratings = await ensureRatings(user.id);
     return {
       correct: false,
@@ -186,32 +220,35 @@ export async function answerSession(
   });
   if (!claim.count) return answerSession(attemptId, user, order, answer, timeMs);
 
-  const eff = await applyEffects(user.id, [{ templateId: row.templateId, correct, timeMs }], {
-    reviewForce: attempt.mode === 'REVIEW',
-  });
-  const delta = eff.perItem[0] ?? 0;
+  // imtihon rejimida reyting test tugagach (finishSession) — hozir faqat javob saqlanadi
+  const deferred = isDeferred(attempt.mode);
+  const eff = deferred
+    ? null
+    : await applyEffects(user.id, [{ templateId: row.templateId, correct, timeMs }], { reviewForce: attempt.mode === 'REVIEW' });
+  const delta = eff?.perItem[0] ?? 0;
   const updated = await prisma.attempt.update({
     where: { id: attemptId },
     data: {
       answeredCount: { increment: 1 },
       correctCount: { increment: correct ? 1 : 0 },
       mistakes: { increment: correct ? 0 : 1 },
-      ratingDelta: { increment: delta },
+      ...(deferred ? {} : { ratingDelta: { increment: delta } }),
     },
   });
-  await prisma.attemptAnswer.update({ where: { id: row.id }, data: { ratingDelta: delta } });
+  if (!deferred) await prisma.attemptAnswer.update({ where: { id: row.id }, data: { ratingDelta: delta } });
 
   let finished = false;
+  const finishedAchievements: EarnedAchievement[] = [];
   if (attempt.mode === 'RUSH') {
     const lives = livesLeft(updated) ?? 0;
     if (lives <= 0) {
-      await finishSession(attemptId);
+      finishedAchievements.push(...(await finishSession(attemptId)));
       finished = true;
     } else {
       await appendRushItem(attemptId, user.id);
     }
   } else if (updated.answeredCount >= updated.totalItems) {
-    await finishSession(attemptId);
+    finishedAchievements.push(...(await finishSession(attemptId)));
     finished = true;
   }
 
@@ -220,15 +257,16 @@ export async function answerSession(
     void emitDuelUpdate(attempt.duelId);
   }
 
-  const achievements = [...eff.achievements];
+  const achievements = [...(eff?.achievements ?? []), ...finishedAchievements];
   if (finished) achievements.push(...(await checkAchievements(user.id)));
+  if (deferred) return hiddenResult(finished, achievements);
   return {
     correct,
     correctLabel: v.correctLabel,
     correctDisplay: v.correctDisplay,
     explanation: v.explanation,
     ratingDelta: delta,
-    rating: eff.overallRating,
+    rating: eff!.overallRating,
     finished,
     lives: livesLeft(updated),
     achievements,
@@ -266,13 +304,16 @@ export async function appendRushItem(attemptId: string, userId: string): Promise
 }
 
 /** Sessiyani yakunlash (idempotent): kunlik streak, rush rekordi, duel natijasi. */
-export async function finishSession(attemptId: string): Promise<void> {
+export async function finishSession(attemptId: string): Promise<EarnedAchievement[]> {
   const claim = await prisma.attempt.updateMany({
     where: { id: attemptId, status: 'IN_PROGRESS' },
     data: { status: 'FINISHED', finishedAt: new Date() },
   });
-  if (!claim.count) return;
-  const attempt = await prisma.attempt.findUniqueOrThrow({ where: { id: attemptId } });
+  if (!claim.count) return [];
+  const first = await prisma.attempt.findUniqueOrThrow({ where: { id: attemptId } });
+  // Imtihon rejimi: reyting, mastery va XP endi — barcha javoblar bo'yicha bir martada
+  const earned = isDeferred(first.mode) ? await applyDeferredEffects(attemptId) : [];
+  const attempt = isDeferred(first.mode) ? await prisma.attempt.findUniqueOrThrow({ where: { id: attemptId } }) : first;
   const s = await getSettings();
 
   if (attempt.mode === 'DAILY' && attempt.answeredCount > 0) {
@@ -311,7 +352,8 @@ export async function finishSession(attemptId: string): Promise<void> {
     const { onDuelAttemptFinished } = await import('./duels');
     await onDuelAttemptFinished(attempt.duelId);
   }
-  await checkAchievements(attempt.userId);
+  earned.push(...(await checkAchievements(attempt.userId)));
+  return earned;
 }
 
 /** Yakunlangan sessiyani ko'rib chiqish: har bir savol, javob va izoh. */
@@ -351,6 +393,7 @@ export async function sessionReview(attemptId: string, user: AuthUser) {
       ratingDelta: attempt.ratingDelta,
       startedAt: attempt.startedAt,
       finishedAt: attempt.finishedAt,
+      breakdown: ratingBreakdown(rows, attempt.meta),
     },
     items,
   };

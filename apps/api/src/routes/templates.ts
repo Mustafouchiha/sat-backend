@@ -19,6 +19,7 @@ import { hasRole, me, requireAuth, requireRole, type AuthUser } from '../lib/aut
 import { invalidateCatalog } from '../lib/catalog';
 import { ah, forbidden, HttpError, notFound, pageParams, parse, str } from '../lib/http';
 import { notifyUser } from '../lib/notify';
+import { getSettings } from '../lib/settings';
 import { forgetTemplateMeta, getSpec, mediaPath } from '../lib/variants';
 
 export const templatesRouter = Router();
@@ -175,6 +176,9 @@ templatesRouter.post(
   '/ai-suggest',
   requireRole('OPERATOR'),
   ah(async (req, res) => {
+    if (!(await getSettings()).ai.questionGen) {
+      throw new HttpError(403, "AI savol yaratish o'chirilgan — savollar JSON orqali qo'shiladi", 'AI_GEN_OFF');
+    }
     const body = parse(aiBody, req.body);
     const image = body.image && { mime: body.image.mime, data: body.image.data.replace(/^data:[^;]+;base64,/, '') };
     if (image && Buffer.byteLength(image.data, 'base64') > 3_500_000) throw new HttpError(413, 'Rasm juda katta (3.5 MB gacha)');
