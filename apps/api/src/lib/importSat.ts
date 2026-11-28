@@ -1,9 +1,11 @@
 import type { Difficulty, ModuleVariant, Prisma, Section, TestType } from '@prisma/client';
 import { initialQuestionRating, SAT_STRUCTURE, TAXONOMY } from '@sat/shared';
+import type { RequestHandler } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
 import { checkGenerated, questionHash, type CheckResult, type GenQuestionT } from './aiQuestions';
 import { invalidateCatalog } from './catalog';
+import { HttpError } from './http';
 import { modulesCreateInput, type ModuleSpec } from './testBuilder';
 
 /**
@@ -14,6 +16,12 @@ import { modulesCreateInput, type ModuleSpec } from './testBuilder';
  * Savol: skill (id yoki nomi), difficulty, passage?, question, choices? (4 ta — bo'lmasa Math kiritiladigan javob),
  * answer (A–D yoki son "7/2"), explanation, figure? (SVG).
  */
+
+/** Ilovada savol yoki testni qo'lda yaratish yo'q (egasi: «mini app'da umuman qo'lda test yasab qo'shilmasin, shablon ham
+ *  faqat formatni kiritish bo'lsin»). Eski yo'llar — POST /templates, nusxa olish, eski CSV import, POST/PUT /tests — shu
+ *  xabarni qaytaradi; qo'shishning yagona yo'li POST /api/tests/import. */
+const JSON_ONLY_MESSAGE = "Savol va testlar faqat tayyor JSON format orqali qo'shiladi: Panel → «📥 JSON import»";
+export const jsonOnly: RequestHandler = (_req, _res, next) => next(new HttpError(403, JSON_ONLY_MESSAGE, 'JSON_ONLY'));
 
 const questionSchema = z.object({
   section: z.enum(['MATH', 'RW']).optional(),

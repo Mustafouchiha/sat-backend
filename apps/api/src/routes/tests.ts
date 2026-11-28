@@ -9,7 +9,7 @@ import { me, requireActive, requireAuth, requireRole } from '../lib/auth';
 import { ah, HttpError, notFound, parse } from '../lib/http';
 import { getSettings } from '../lib/settings';
 import { fixTestItems } from '../lib/testEngine';
-import { IMPORT_EXAMPLE, importSat } from '../lib/importSat';
+import { IMPORT_EXAMPLE, importSat, jsonOnly } from '../lib/importSat';
 import { buildAutoModules, modulesCreateInput } from '../lib/testBuilder';
 
 export const testsRouter = Router();
@@ -18,36 +18,6 @@ testsRouter.use(requireAuth);
 const sectionE = z.enum(['RW', 'MATH']);
 const diffE = z.enum(['EASY', 'MEDIUM', 'HARD']);
 const typeE = z.enum(['MOCK', 'SECTION', 'MODULE', 'TOPIC', 'HOMEWORK', 'QUICK']);
-
-const moduleSchema = z.object({
-  order: z.number().int().min(0),
-  section: sectionE,
-  stage: z.number().int().min(1).max(2).default(1),
-  variant: z.enum(['STANDARD', 'EASY', 'HARD']).default('STANDARD'),
-  durationSec: z.number().int().min(60).max(4 * 3600),
-  items: z
-    .array(
-      z.object({
-        templateId: z.string().nullish(),
-        poolDomainId: z.string().nullish(),
-        poolSkillId: z.string().nullish(),
-        poolDifficulty: diffE.nullish(),
-      }),
-    )
-    .min(1)
-    .max(60),
-});
-
-const testSchema = z.object({
-  title: z.string().min(1).max(200),
-  description: z.string().max(2000).nullish(),
-  type: typeE,
-  adaptive: z.boolean().default(false),
-  adaptiveThreshold: z.number().min(0.1).max(0.95).default(0.6),
-  breakSeconds: z.number().int().min(0).max(3600).default(600),
-  isPublic: z.boolean().default(false),
-  modules: z.array(moduleSchema).min(1).max(8),
-});
 
 function summary(t: Prisma.TestGetPayload<{ include: { modules: { include: { _count: { select: { items: true } } } } } }>) {
   const orders = [...new Set(t.modules.map((m) => m.order))].sort((a, b) => a - b);
@@ -108,29 +78,8 @@ testsRouter.get(
   }),
 );
 
-testsRouter.post(
-  '/',
-  requireRole('OPERATOR'),
-  ah(async (req, res) => {
-    const body = parse(testSchema, req.body);
-    const u = me(req);
-    const t = await prisma.test.create({
-      data: {
-        title: body.title,
-        description: body.description ?? null,
-        type: body.type,
-        adaptive: body.adaptive,
-        adaptiveThreshold: body.adaptiveThreshold,
-        breakSeconds: body.breakSeconds,
-        isPublic: body.isPublic,
-        createdById: u.id,
-        modules: { create: modulesCreateInput(body.modules) },
-      },
-    });
-    await audit(u.id, 'CREATE', 'test', t.id, { title: t.title });
-    res.status(201).json(t);
-  }),
-);
+// Test qo'shish — faqat «⚙️ Avto» (bankdan) yoki tayyor JSON (POST /import); qo'lda yig'ish va qo'lda qayta yozish yopiq.
+testsRouter.post('/', jsonOnly);
 
 /** Avtomatik test: domen/qiyinlik nisbati bo'yicha pool elementlari (har o'quvchiga tasodifiy savollar). */
 testsRouter.post(
@@ -206,34 +155,7 @@ testsRouter.get(
   }),
 );
 
-testsRouter.put(
-  '/:id',
-  requireRole('OPERATOR'),
-  ah(async (req, res) => {
-    const body = parse(testSchema, req.body);
-    const u = me(req);
-    const existing = await prisma.test.findUnique({ where: { id: req.params.id } });
-    if (!existing) throw notFound('Test');
-    const t = await prisma.$transaction(async (tx) => {
-      await tx.testModule.deleteMany({ where: { testId: existing.id } });
-      return tx.test.update({
-        where: { id: existing.id },
-        data: {
-          title: body.title,
-          description: body.description ?? null,
-          type: body.type,
-          adaptive: body.adaptive,
-          adaptiveThreshold: body.adaptiveThreshold,
-          breakSeconds: body.breakSeconds,
-          isPublic: body.isPublic,
-          modules: { create: modulesCreateInput(body.modules) },
-        },
-      });
-    });
-    await audit(u.id, 'UPDATE', 'test', t.id, { title: t.title });
-    res.json(t);
-  }),
-);
+testsRouter.put('/:id', jsonOnly);
 
 testsRouter.delete(
   '/:id',

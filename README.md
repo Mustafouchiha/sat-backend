@@ -21,8 +21,8 @@ Mini App (frontend) — [sat-frotend](https://github.com/Mustafouchiha/sat-frote
 | **Moslashuv** | Ko'nikma bo'yicha mastery (0–100%), spaced repetition (1/3/7/14 kun), avto-test 60/25/15 (zaif/o'rtacha/kuchli), "Men uchun" (reyting ±150, ~65% to'g'ri) |
 | **Reyting** | Elo reyting: umumiy/Math/R&W, provisional (`?`), savolning ham reytingi, `+12`/`−8` animatsiya, unvonlar, taxminiy SAT, haftalik/oylik jadvallar |
 | **O'yin** | Kunlik test (00:00 Toshkent, umumiy + shaxsiy qism), streak + freeze, Puzzle Rush (3/5 daq, 3 jon), Duel 1v1 (WebSocket), 21 ta yutuq, XP/daraja |
-| **O'qituvchi** | Guruhlar, taklif kodi, topshiriq (muddat, urinishlar, natija vaqti), o'quvchi profili, guruh tahlili (eng zaif ko'nikmalar), Excel eksport, izohlar, savol taklif qilish |
-| **Operator/Admin** | Shablon muharriri (forma + JSON), tayyor savoldan shablon, **Claude AI yordamchi**, preview (10 variant), avto/qo'lda test, rollar, ball shkalasi, sozlamalar, statistika, shikoyatlar, e'lonlar, audit, CSV/JSON import |
+| **O'qituvchi** | Guruhlar, taklif kodi, topshiriq (muddat, urinishlar, natija vaqti), o'quvchi profili, guruh tahlili (eng zaif ko'nikmalar), Excel eksport, izohlar |
+| **Operator/Admin** | **Savol va testlar faqat tayyor JSON orqali** (ilovada qo'lda yaratish yo'q), avto test (bankdan), savollar banki (tahrirlash — forma + JSON, preview 10 variant, avto-tekshiruv), **Claude AI** (chat ustoz, English variantlari), rollar, ball shkalasi, sozlamalar, statistika, shikoyatlar, e'lonlar, audit, JSON eksport |
 | **Bot** | `/start` + Mini App tugmasi, guruh/duel havolalari, yangi topshiriq, muddat eslatmasi (24 va 2 soat), natija tayyor, kunlik test eslatmasi, ota-onaga haftalik hisobot, adminga kunlik statistika |
 
 ---
@@ -235,10 +235,15 @@ npm run db:seed
 - **Javob:** `MCQ` (formula + 3+ chalg'ituvchi, ixtiyoriy `format`, `choiceTemplate` masalan `"${v}\\pi$"`), `MCQ_TEXT` (4 matn, birinchisi to'g'ri), `SPR` (formula).
 - Saqlashda sxema + 200 variant tekshiriladi; "🧪 500 test" — to'liq hisobot (nolga bo'lish, takroriy variantlar, javob taqsimoti).
 
-### CSV import ustunlari
+### Savol va test qo'shish — faqat tayyor JSON
 
-`title, section, domainId, skillId, difficulty, stem, answerKind, correct, distractor1..5, format, variables (JSON), derived (JSON), constraints (JSON yoki "&&" bilan), explanation, passage, status`.
-Excel'da "CSV UTF-8" sifatida saqlang. Namuna admin panelda (Import → "Namuna CSV").
+Ilovada savol yoki testni qo'lda yaratish yo'q: `POST /templates`, nusxa olish, eski CSV import va `POST/PUT /tests` 403 `JSON_ONLY` qaytaradi. Yagona yo'l — Panel → «📥 JSON» (`POST /api/tests/import`, `dryRun` — faqat tekshirish; format va tekshiruv `apps/api/src/lib/importSat.ts`, namuna `GET /api/tests/import/example`):
+
+- to'liq test: `{ "title", "type"?, "isPublic"?, "modules": [ { "section", "minutes"?, "variant"?: "EASY" | "HARD", "questions": [ … ] } ] }` — faqat hamma savol to'g'ri bo'lsa yaratiladi;
+- faqat savollar (bankka): `{ "questions": [ … ] }` — to'g'rilari qo'shiladi, xatolari ro'yxatda;
+- savol: `skill` (id yoki nomi), `difficulty`, `passage`?, `question`, `choices` (4 ta; Math yozma javobda yo'q), `answer` (A–D yoki son), `explanation`, `figure`? (SVG). Bankda bor savol qayta yaratilmaydi.
+
+Bankdagi savolni tahrirlash (muharrir) va «⚙️ Avto» test (bankdagi savollardan) qoladi.
 
 ---
 
