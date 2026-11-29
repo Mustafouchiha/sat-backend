@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "prisma generate && tsup",
-    "start": "prisma migrate deploy && node dist/index.js",
+    "start": "node scripts/start.mjs",
     "start:only": "node dist/index.js",
     "typecheck": "tsc -p .",
     "db:generate": "prisma generate",

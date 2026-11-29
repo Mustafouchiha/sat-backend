@@ -2,6 +2,7 @@ import cron from 'node-cron';
 import { displayChange, displayRating, tashkentDate } from '@sat/shared';
 import { dailyStatsText } from './bot';
 import { prisma } from './db';
+import { recentlyActive } from './lib/activity';
 import type { AuthUser } from './lib/auth';
 import { settleDuelIfExpired } from './lib/duels';
 import { broadcast, escapeHtml, notifyUser } from './lib/notify';
@@ -26,6 +27,15 @@ function job(name: string, fn: () => Promise<unknown>) {
       running = false;
     }
   };
+}
+
+/**
+ * Tez-tez ishlaydigan vazifa bazani faqat kerak bo'lganda uyg'otsin: foydalanuvchilar faol bo'lsa (baza baribir
+ * uyg'oq) — jadval bo'yicha, jimlikda esa faqat soat boshida (:00 — soatlik eslatma bilan bitta uyg'onish).
+ * Shunda Neon bazasi tunda va bo'sh paytda uxlaydi (lib/activity.ts).
+ */
+function whenAwake(fn: () => Promise<unknown>): () => Promise<unknown> {
+  return () => (recentlyActive() || new Date().getMinutes() === 0 ? fn() : Promise.resolve());
 }
 
 function tashkentHour(): number {
@@ -143,9 +153,9 @@ async function cleanup() {
 export function startCron(): void {
   cron.schedule('1 0 * * *', job('daily-test', () => ensureDailyTest(tashkentDate())), { timezone: TZ });
   cron.schedule('0 * * * *', job('daily-reminder', remindDaily), { timezone: TZ });
-  cron.schedule('*/15 * * * *', job('assignment-reminders', assignmentReminders), { timezone: TZ });
+  cron.schedule('*/15 * * * *', job('assignment-reminders', whenAwake(assignmentReminders)), { timezone: TZ });
   cron.schedule('0 18 * * 0', job('parent-weekly', parentWeekly), { timezone: TZ });
   cron.schedule('0 21 * * *', job('admin-stats', adminDailyStats), { timezone: TZ });
-  cron.schedule('*/5 * * * *', job('cleanup', cleanup), { timezone: TZ });
+  cron.schedule('*/5 * * * *', job('cleanup', whenAwake(cleanup)), { timezone: TZ });
   console.log('⏰ Cron vazifalari ishga tushdi (Asia/Tashkent)');
 }

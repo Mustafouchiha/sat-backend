@@ -5,6 +5,7 @@ import { attachWebhook, createBot, finishBotSetup } from './bot';
 import { startCron } from './cron';
 import { prisma } from './db';
 import { env } from './env';
+import { markActivity } from './lib/activity';
 import { recoverJobs } from './lib/aiJobs';
 import { syncAchievements } from './lib/effects';
 import { setBot } from './lib/notify';
@@ -17,6 +18,11 @@ import { initRealtime } from './lib/realtime';
 
 async function main() {
   const app = express();
+  // Foydalanuvchi so'rovlari (bot webhook'i ham) — cron bazani faqat kerak bo'lganda uyg'otishi uchun
+  app.use((req, _res, next) => {
+    if (req.path !== '/api/health') markActivity();
+    next();
+  });
   let bot = createBot();
   let webhook = false;
   if (bot) {
