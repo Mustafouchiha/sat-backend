@@ -115,7 +115,7 @@ export function createBot(): Telegraf | null {
   // ───────────── AI ustoz (ilovadagi chat bilan bitta suhbat) ─────────────
   bot.command('ai', (ctx) =>
     ctx.reply(
-      "🤖 AI ustoz — SAT Math va English bo'yicha yordamchi.\n\n" +
+      "🤖 AI ustoz — SAT Math bo'yicha yordamchi.\n\n" +
         "• Savolingizni shu chatga yozing: «Kvadrat tenglamani qanday yechaman?»\n" +
         "• Savolning rasmini yuboring — yechimini tushuntirib beradi\n" +
         "• /new — yangi suhbat boshlash\n\n" +

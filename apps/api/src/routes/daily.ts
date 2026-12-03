@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { hashString } from '@sat/generator';
-import { assembleAdaptiveSet, tashkentDate } from '@sat/shared';
+import { ACTIVE_SECTIONS, assembleAdaptiveSet, tashkentDate } from '@sat/shared';
 import { Router } from 'express';
 import { prisma } from '../db';
 import { me, requireActive, requireAuth } from '../lib/auth';
@@ -24,7 +24,8 @@ export async function ensureDailyTest(date: string) {
   const recent = await prisma.dailyTest.findMany({ orderBy: { date: 'desc' }, take: 14 });
   const recentIds = new Set(recent.map((r) => r.commonTemplateId));
   const dayNum = Math.floor(Date.parse(`${date}T00:00:00Z`) / 86400_000);
-  const section = dayNum % 2 === 0 ? 'MATH' : 'RW';
+  // Bo'limlar navbat bilan (hozir faqat Math)
+  const section = ACTIVE_SECTIONS[dayNum % ACTIVE_SECTIONS.length];
   let pool = catalog.filter((c) => c.section === section && c.difficulty === 'MEDIUM' && !recentIds.has(c.id));
   if (!pool.length) pool = catalog.filter((c) => !recentIds.has(c.id));
   if (!pool.length) pool = catalog;

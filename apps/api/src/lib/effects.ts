@@ -1,16 +1,17 @@
 import type { RatingType } from '@prisma/client';
 import {
   ACHIEVEMENTS,
-  displayRating,
   earnedAchievements,
   eloUpdate,
+  PRIMARY_RATING,
+  ratingFactor,
   srsNext,
   updateMastery,
   type AchievementStats,
 } from '@sat/shared';
 import { prisma } from '../db';
 import { getSettings } from './settings';
-import { ensureRatings } from './users';
+import { ensureRatings, shownRating } from './users';
 
 export interface EffectItem {
   templateId: string;
@@ -26,8 +27,10 @@ export interface EarnedAchievement {
 }
 
 export interface EffectsResult {
+  /** Har javobdagi o'zgarish — o'quvchiga ko'rinadigan asosiy (Math) reyting shkalasida */
   perItem: number[];
   overallDelta: number;
+  /** Asosiy reyting (Math 200–800) javoblardan keyin */
   overallRating: number;
   xp: number;
   achievements: EarnedAchievement[];
@@ -46,10 +49,10 @@ export async function applyEffects(
   opts: { reviewForce?: boolean } = {},
 ): Promise<EffectsResult> {
   const ratingRows = await ensureRatings(userId);
-  if (!items.length) {
-    return { perItem: [], overallDelta: 0, overallRating: displayRating('OVERALL', ratingRows.OVERALL.rating), xp: 0, achievements: [] };
-  }
   const s = await getSettings();
+  if (!items.length) {
+    return { perItem: [], overallDelta: 0, overallRating: shownRating(ratingRows, s), xp: 0, achievements: [] };
+  }
   const ids = [...new Set(items.map((i) => i.templateId))];
   const templates = await prisma.questionTemplate.findMany({
     where: { id: { in: ids } },
@@ -134,8 +137,10 @@ export async function applyEffects(
     xp += it.correct ? s.xp.correct : s.xp.wrong;
     answered++;
     if (it.correct) correctN++;
-    overallDelta += r1.userDelta;
-    perItem.push(r1.userDelta);
+    // O'quvchiga ko'rinadigan o'zgarish — asosiy (Math) reyting shkalasida: ichki +12 → +6
+    const shown = secType === PRIMARY_RATING ? Math.round(r2.userDelta * ratingFactor(PRIMARY_RATING)) : 0;
+    overallDelta += shown;
+    perItem.push(shown);
   }
 
   const ops = [];
@@ -197,7 +202,7 @@ export async function applyEffects(
   await prisma.$transaction(ops);
 
   const achievements = await checkAchievements(userId);
-  return { perItem, overallDelta, overallRating: displayRating('OVERALL', ratings.OVERALL.rating), xp, achievements };
+  return { perItem, overallDelta, overallRating: shownRating(ratings, s), xp, achievements };
 }
 
 export async function addXp(userId: string, amount: number): Promise<void> {
@@ -209,7 +214,7 @@ export async function checkAchievements(userId: string): Promise<EarnedAchieveme
   const [user, streak, overall, rush, duelWins, perfectDaily, mock, masteries, existing] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: { answeredTotal: true, correctTotal: true } }),
     prisma.streak.findUnique({ where: { userId } }),
-    prisma.rating.findUnique({ where: { userId_type: { userId, type: 'OVERALL' } } }),
+    prisma.rating.findUnique({ where: { userId_type: { userId, type: PRIMARY_RATING } } }),
     prisma.rushRun.aggregate({ where: { userId }, _max: { score: true } }),
     prisma.duel.count({ where: { winnerId: userId } }),
     prisma.attempt.findFirst({
@@ -280,7 +285,7 @@ export async function applyDeferredEffects(attemptId: string): Promise<EarnedAch
     orderBy: { order: 'asc' },
   });
   const before = await ensureRatings(attempt.userId);
-  const ratingBefore = displayRating('OVERALL', before.OVERALL.rating);
+  const ratingBefore = shownRating(before, await getSettings());
   const eff = rows.length
     ? await applyEffects(
         attempt.userId,

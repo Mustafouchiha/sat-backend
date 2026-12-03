@@ -1,5 +1,5 @@
 import type { RatingType } from '@prisma/client';
-import { displayChange, displayRating, isProvisional, tashkentDate, titleFor } from '@sat/shared';
+import { displayChange, displayRating, isProvisional, PRIMARY_RATING, tashkentDate, titleFor } from '@sat/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
@@ -29,7 +29,7 @@ leaderboardRouter.get(
   ah(async (req, res) => {
     const q = parse(
       z.object({
-        type: z.enum(['OVERALL', 'MATH', 'RW']).default('OVERALL'),
+        type: z.enum(['OVERALL', 'MATH', 'RW']).default(PRIMARY_RATING),
         scope: z.enum(['center', 'group']).default('center'),
         groupId: z.string().optional(),
         period: z.enum(['all', 'week', 'month']).default('all'),

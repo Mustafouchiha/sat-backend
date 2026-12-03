@@ -12,3 +12,6 @@ coverage/
 # Mini App alohida repoda: https://github.com/Mustafouchiha/sat-frotend
 # (lokal ishlab chiqish uchun shu papkaga klonlanadi)
 apps/miniapp/
+
+# Tayyor test JSON fayllari (kontent; ilovaga «📥 JSON» orqali yuklanadi, repoga kirmaydi)
+json-tests/

@@ -1,5 +1,16 @@
 export type SectionCode = 'RW' | 'MATH';
 
+/**
+ * Ilovada ishlatiladigan bo'limlar. 2026-12-03 dan faqat Math (egasi: «ingliz tili testlarini olib tashla, faqat Math
+ * qolsin»). Ingliz tili (R&W) savollari, testlari va reytinglari bazada qoladi, lekin hech qayerda tanlanmaydi va
+ * ko'rinmaydi. Qaytarish: shu ro'yxatga 'RW' + ilovadagi bo'lim tanlovlari.
+ */
+export const ACTIVE_SECTIONS: readonly SectionCode[] = ['MATH'];
+
+export function isActiveSection(section: string | null | undefined): boolean {
+  return !!section && (ACTIVE_SECTIONS as readonly string[]).includes(section);
+}
+
 export interface DomainDef {
   id: string;
   section: SectionCode;

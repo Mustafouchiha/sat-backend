@@ -280,15 +280,18 @@ describe("JSON import (tayyor savollar va testlar)", () => {
   });
 
   it("MCQ: harf yoki variant matni; tartib saqlanadi (aralashtirilmaydi)", () => {
-    const base = { skill: 'RW_EOI_TRANS', difficulty: 'MEDIUM' as const, passage: 'Rain fell for days. ______ the river rose.', question: 'Which choice completes the text with the most logical transition?', choices: ['As a result,', 'However,', 'For example,', 'Similarly,'], explanation: 'Cause and effect.' };
+    const base = { skill: 'MATH_ALG_LIN1', difficulty: 'MEDIUM' as const, question: 'If $2x + 3 = 11$, what is the value of $x$?', choices: ['$4$', '$5$', '$7$', '$8$'], explanation: '$2x = 8$, so $x = 4$.' };
     const a = imp.convertQuestion({ ...base, answer: 'A' });
-    const b = imp.convertQuestion({ ...base, answer: 'As a result,' });
+    const b = imp.convertQuestion({ ...base, answer: '$4$' });
     expect(a.ok && b.ok).toBe(true);
     if (!a.ok) return;
     expect(a.checked.spec.answer).toMatchObject({ kind: 'MCQ_TEXT', correctIndex: 0, shuffle: false });
     expect(imp.convertQuestion({ ...base, answer: 'E' })).toMatchObject({ ok: false });
-    // English savolida variantlar majburiy
-    expect(imp.convertQuestion({ ...base, choices: null, answer: '5' })).toMatchObject({ ok: false });
+  });
+
+  it('ingliz tili (R&W) savollari qabul qilinmaydi — ilovada faqat Math', () => {
+    const rw = { skill: 'RW_EOI_TRANS', difficulty: 'MEDIUM' as const, passage: 'Rain fell for days. ______ the river rose.', question: 'Which choice completes the text with the most logical transition?', choices: ['As a result,', 'However,', 'For example,', 'Similarly,'], answer: 'A', explanation: '' };
+    expect(imp.convertQuestion(rw)).toMatchObject({ ok: false, reason: expect.stringMatching(/faqat Math/) });
   });
 
   it('Math SPR (variantlarsiz) va bo\'lim mosligi', () => {
@@ -305,10 +308,15 @@ describe("JSON import (tayyor savollar va testlar)", () => {
     const ok = await imp.importSat(imp.IMPORT_EXAMPLE, 'u1', true);
     expect(ok).toMatchObject({ kind: 'test', dryRun: true, total: 3, errors: [] });
     const broken = structuredClone(imp.IMPORT_EXAMPLE) as { modules: Array<{ questions: Array<Record<string, unknown>> }> };
-    broken.modules[1].questions[0].answer = 'Z';
+    broken.modules[0].questions[0].answer = 'Z';
     const r = await imp.importSat(broken, 'u1', true);
     expect(r.errors).toHaveLength(1);
-    expect(r.errors[0].path).toBe('modules[1].questions[0]');
+    expect(r.errors[0].path).toBe('modules[0].questions[0]');
+    // ingliz tili (R&W) moduli — test yaratilmaydi
+    const withRw = structuredClone(imp.IMPORT_EXAMPLE) as { modules: Array<Record<string, unknown>> };
+    withRw.modules.push({ section: 'RW', minutes: 5, questions: [{ skill: 'RW_EOI_TRANS', question: 'Which choice completes the text?', choices: ['a', 'b', 'c', 'd'], answer: 'A' }] });
+    const r2 = await imp.importSat(withRw, 'u1', true);
+    expect(r2.errors).toEqual([{ path: 'modules[1].section', reason: expect.stringMatching(/faqat Math/) }]);
   });
 
   it("ball tahlili: qo'shilgan, ayirilgan, reyting oldin → keyin", () => {

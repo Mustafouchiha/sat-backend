@@ -1,4 +1,4 @@
-import { TAXONOMY } from '@sat/shared';
+import { ACTIVE_SECTIONS, isActiveSection, TAXONOMY } from '@sat/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
@@ -11,8 +11,13 @@ export const miscRouter = Router();
 miscRouter.get(
   '/taxonomy',
   ah(async (_req, res) => {
-    const domains = await prisma.domain.findMany({ orderBy: { order: 'asc' }, include: { skills: { orderBy: { order: 'asc' } } } });
-    res.json(domains.length ? domains : TAXONOMY.map((d, i) => ({ ...d, order: i })));
+    // Faqat ilovada yoqilgan bo'limlar (hozir Math) — mashq, test yaratish va JSON ko'nikmalar ro'yxati shundan
+    const domains = await prisma.domain.findMany({
+      where: { section: { in: [...ACTIVE_SECTIONS] } },
+      orderBy: { order: 'asc' },
+      include: { skills: { orderBy: { order: 'asc' } } },
+    });
+    res.json(domains.length ? domains : TAXONOMY.map((d, i) => ({ ...d, order: i })).filter((d) => isActiveSection(d.section)));
   }),
 );
 

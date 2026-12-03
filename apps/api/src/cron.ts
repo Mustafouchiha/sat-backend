@@ -1,5 +1,5 @@
 import cron from 'node-cron';
-import { displayChange, displayRating, tashkentDate } from '@sat/shared';
+import { displayChange, displayRating, PRIMARY_RATING, tashkentDate } from '@sat/shared';
 import { dailyStatsText } from './bot';
 import { prisma } from './db';
 import { recentlyActive } from './lib/activity';
@@ -90,6 +90,7 @@ async function assignmentReminders() {
 /** Ota-onalarga haftalik hisobot (yakshanba). */
 async function parentWeekly() {
   const links = await prisma.parentLink.findMany({ where: { parentId: { not: null } }, include: { parent: true, student: true } });
+  const s = await getSettings();
   const since = new Date(Date.now() - 7 * 86400_000);
   for (const l of links) {
     if (!l.parent) continue;
@@ -97,17 +98,17 @@ async function parentWeekly() {
     const [answered, correct, delta, rating, dailyDone, lastTest] = await Promise.all([
       prisma.attemptAnswer.count({ where: { attempt: { userId: sid }, answeredAt: { gte: since } } }),
       prisma.attemptAnswer.count({ where: { attempt: { userId: sid }, answeredAt: { gte: since }, isCorrect: true } }),
-      prisma.ratingHistory.aggregate({ where: { userId: sid, type: 'OVERALL', createdAt: { gte: since } }, _sum: { delta: true } }),
-      prisma.rating.findUnique({ where: { userId_type: { userId: sid, type: 'OVERALL' } } }),
+      prisma.ratingHistory.aggregate({ where: { userId: sid, type: PRIMARY_RATING, createdAt: { gte: since } }, _sum: { delta: true } }),
+      prisma.rating.findUnique({ where: { userId_type: { userId: sid, type: PRIMARY_RATING } } }),
       prisma.attempt.count({ where: { userId: sid, mode: 'DAILY', status: 'FINISHED', startedAt: { gte: since } } }),
       prisma.attempt.findFirst({ where: { userId: sid, mode: 'TEST', status: 'FINISHED', totalScaled: { not: null } }, orderBy: { finishedAt: 'desc' } }),
     ]);
-    const d = displayChange('OVERALL', delta._sum.delta ?? 0);
+    const d = displayChange(PRIMARY_RATING, delta._sum.delta ?? 0);
     const text =
       `👨‍👩‍👧 <b>Haftalik hisobot: ${escapeHtml(displayName(l.student))}</b>\n\n` +
       `✍️ Yechilgan savollar: ${answered} (to'g'ri: ${answered ? Math.round((correct / answered) * 100) : 0}%)\n` +
       `📅 Kunlik testlar: ${dailyDone}/7\n` +
-      `📈 Reyting: ${rating ? displayRating('OVERALL', rating.rating) : '—'} (${d >= 0 ? '+' : ''}${d} hafta davomida)\n` +
+      `📈 Math reytingi: ${rating ? displayRating(PRIMARY_RATING, rating.rating, s.ratingToSat) : '—'} (${d >= 0 ? '+' : ''}${d} hafta davomida)\n` +
       (lastTest ? `🎓 Oxirgi mock test: ${lastTest.totalScaled}\n` : '');
     await notifyUser(l.parent, text, undefined, 'PARENT_WEEKLY');
     await new Promise((r) => setTimeout(r, 40));

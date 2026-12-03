@@ -5,6 +5,7 @@ import {
   effectiveStreak,
   isProvisional,
   levelFromXp,
+  PRIMARY_RATING,
   tashkentDate,
   titleFor,
   type AppSettings,
@@ -13,6 +14,11 @@ import { prisma } from '../db';
 import { getSettings } from './settings';
 
 export const RATING_TYPES: RatingType[] = ['OVERALL', 'MATH', 'RW'];
+
+/** O'quvchiga ko'rinadigan asosiy reyting (Math 200–800) — profil/bosh sahifadagi ratingView bilan bir xil hisob. */
+export function shownRating(ratings: Record<RatingType, Pick<Rating, 'rating'>>, s: AppSettings): number {
+  return displayRating(PRIMARY_RATING, ratings[PRIMARY_RATING].rating, s.ratingToSat);
+}
 
 export function displayName(u: Pick<User, 'firstName' | 'lastName' | 'username'>): string {
   const n = [u.firstName, u.lastName].filter(Boolean).join(' ').trim();

@@ -87,6 +87,12 @@ export function estimateSat(rating: number, table: Array<[number, number]>): num
 
 export type RatingKind = 'OVERALL' | 'MATH' | 'RW';
 
+/**
+ * O'quvchiga ko'rsatiladigan asosiy reyting: 2026-12-03 dan Math (200–800) — ilovada faqat Math qoldi. Bosh sahifa,
+ * reyting jadvali, unvon, yutuqlar va har javobdagi +/− shu reyting bo'yicha. OVERALL va RW bazada yangilanib turadi.
+ */
+export const PRIMARY_RATING = 'MATH' as const;
+
 /** Barcha ballar 10 ga karrali: 1213 → 1210, 898 → 900 (−0 o'rniga 0). */
 export function round10(x: number): number {
   return Math.round(x / 10) * 10 || 0;

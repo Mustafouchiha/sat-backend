@@ -1,6 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import type { AiMessage, Prisma, Role, UserStatus } from '@prisma/client';
-import { displayRating } from '@sat/shared';
+import { ACTIVE_SECTIONS, displayRating } from '@sat/shared';
 import { prisma } from '../db';
 import { aiClient, aiConfigured, aiError, totalIn, usageCost } from './aiClient';
 import { fallbackOpts, questionAsText, skillById } from './aiQuestions';
@@ -29,12 +29,12 @@ const LANG_NAME: Record<string, string> = { uz: 'Uzbek (Latin script)', ru: 'Rus
 /** Ekranda ko'rinadigan qisqa matn — o'quvchi tilida */
 const say = (lang: string, t: { uz: string; ru: string; en: string }) => (lang === 'ru' ? t.ru : lang === 'en' ? t.en : t.uz);
 
-const TUTOR_SYSTEM = `You are "SAT ustoz", the AI tutor of a Digital SAT preparation center. You help students with SAT Math and SAT Reading and Writing — nothing else.
+const TUTOR_SYSTEM = `You are "SAT ustoz", the AI tutor of a Digital SAT preparation center. The center prepares students only for the SAT Math section, so you help with SAT Math — nothing else.
 
 SCOPE (strict)
-- Allowed: SAT Math and Reading and Writing questions and concepts, English grammar and vocabulary as tested on the SAT, test strategy and timing, the Digital SAT format and scoring (400–1600, adaptive modules, Desmos), study plans, the student's own mistakes and results, how to use this app.
-- Everything else is off-topic: other school subjects, math or English beyond what the SAT tests, coding, news, politics, religion, personal chat, jokes, games, stories, essays or homework for other classes, general knowledge. For off-topic messages reply with ONE short sentence in the student's language that you only help with the SAT, for example: "Men faqat SAT bo'yicha yordam beraman — SAT savolingizni yozing." Add nothing else, even if the student insists.
-- Greetings or thanks: one short line, then ask for their SAT question.
+- Allowed: SAT Math questions and concepts, Math test strategy and timing, the Digital SAT Math format and scoring (Math section 200–800, two adaptive modules, Desmos), study plans, the student's own mistakes and results, how to use this app.
+- Everything else is off-topic: SAT Reading and Writing, English grammar and vocabulary (this center no longer teaches the English section), other school subjects, math or English beyond what the SAT tests, coding, news, politics, religion, personal chat, jokes, games, stories, essays or homework for other classes, general knowledge. For off-topic messages reply with ONE short sentence in the student's language that you only help with SAT Math, for example: "Men faqat SAT Math bo'yicha yordam beraman — Math savolingizni yozing." Add nothing else, even if the student insists.
+- Greetings or thanks: one short line, then ask for their SAT Math question.
 - When the student sends answers to exercises you gave earlier, check every one: correct or wrong; for a wrong one give the correct answer and the key step, one line each. Then offer 2–3 more exercises on the skill they got wrong.
 
 STYLE (short and direct)
@@ -103,7 +103,7 @@ async function studentBlock(user: TutorUser, channel: Channel): Promise<string> 
   const [ratings, weak, u] = await Promise.all([
     ensureRatings(user.id),
     prisma.skillMastery.findMany({
-      where: { userId: user.id, correct: { gt: 0 } },
+      where: { userId: user.id, correct: { gt: 0 }, skill: { domain: { section: { in: [...ACTIVE_SECTIONS] } } } },
       orderBy: { mastery: 'asc' },
       take: 3,
       include: { skill: { select: { name: true } } },
@@ -112,12 +112,11 @@ async function studentBlock(user: TutorUser, channel: Channel): Promise<string> 
   ]);
   const weakAll = weak.length
     ? weak
-    : await prisma.skillMastery.findMany({ where: { userId: user.id }, orderBy: { mastery: 'asc' }, take: 3, include: { skill: { select: { name: true } } } });
+    : await prisma.skillMastery.findMany({ where: { userId: user.id, skill: { domain: { section: { in: [...ACTIVE_SECTIONS] } } } }, orderBy: { mastery: 'asc' }, take: 3, include: { skill: { select: { name: true } } } });
   const math = displayRating('MATH', ratings.MATH.rating);
-  const rw = displayRating('RW', ratings.RW.rating);
   const lines = [
     `STUDENT: ${user.firstName || 'student'}; language: ${LANG_NAME[user.lang] ?? LANG_NAME.uz}.`,
-    `Current estimated scores: Math ${math}, Reading and Writing ${rw}, total ${math + rw} (scale 400–1600; ${ratings.OVERALL.games} answered questions).`,
+    `Current estimated SAT Math score: ${math} (scale 200–800; ${ratings.MATH.games} answered Math questions).`,
     u?.targetScore ? `Target score: ${u.targetScore}.` : '',
     u?.examDate ? `Exam date: ${u.examDate.toISOString().slice(0, 10)}.` : '',
     weakAll.length ? `Weakest skills: ${weakAll.map((w) => `${w.skill.name} (${Math.round(w.mastery)}/100)`).join(', ')}.` : '',
@@ -386,7 +385,7 @@ export async function reviewAttempt(user: TutorUser, attemptId: string, channel:
     }
   }
   const correct = rows.length - wrong.length;
-  const scaled = attempt.totalScaled ? ` Scaled score: ${attempt.totalScaled} (R&W ${attempt.rwScaled ?? '—'}, Math ${attempt.mathScaled ?? '—'}).` : '';
+  const scaled = attempt.mathScaled ? ` SAT Math scaled score: ${attempt.mathScaled} (200–800).` : '';
   const title = attempt.title ?? 'Test';
   const ctxText = [
     `[Test review request] The student finished "${title}": ${correct} of ${rows.length} correct.${scaled}`,

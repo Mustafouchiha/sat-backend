@@ -1,5 +1,5 @@
 import type { Section } from '@prisma/client';
-import { pickForMe } from '@sat/shared';
+import { pickForMe, PRIMARY_RATING } from '@sat/shared';
 import { prisma } from '../db';
 import type { AuthUser } from './auth';
 import { filterCatalog, getCatalog } from './catalog';
@@ -18,7 +18,7 @@ import { displayName, ensureRatings } from './users';
 export async function createDuel(user: AuthUser, opts: { section?: Section | null; isPublic: boolean }) {
   const s = await getSettings();
   const ratings = await ensureRatings(user.id);
-  const myRating = opts.section ? ratings[opts.section].rating : ratings.OVERALL.rating;
+  const myRating = ratings[opts.section ?? PRIMARY_RATING].rating;
   const catalog = filterCatalog(await getCatalog(), { section: opts.section ?? null });
   if (catalog.length === 0) throw new HttpError(409, "Savollar bankida savol yo'q", 'NO_QUESTIONS');
   // Duel yaratgan o'quvchi hali ko'rmagan savollar afzal (raqib keyin qo'shiladi)
@@ -72,7 +72,7 @@ export async function joinDuelByCode(user: AuthUser, code: string) {
 export async function matchDuel(user: AuthUser, section: Section | null) {
   const s = await getSettings();
   const ratings = await ensureRatings(user.id);
-  const myRating = section ? ratings[section].rating : ratings.OVERALL.rating;
+  const myRating = ratings[section ?? PRIMARY_RATING].rating;
   const since = new Date(Date.now() - 3 * 60_000);
   // o'zimning eski kutayotgan duellarimni bekor qilamiz
   await prisma.duel.updateMany({

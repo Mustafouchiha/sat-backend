@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { Prisma } from '@prisma/client';
-import { displayRating, effectiveStreak, tashkentDate, TAXONOMY } from '@sat/shared';
+import { displayRating, effectiveStreak, isActiveSection, PRIMARY_RATING, tashkentDate, TAXONOMY } from '@sat/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
@@ -215,7 +215,7 @@ async function groupStudents(groupId: string) {
   ]);
   const today = tashkentDate();
   return members.map((m) => {
-    // SAT shkalasi: umumiy 400–1600, Math va R&W 200–800 (10 ga karrali)
+    // SAT shkalasi: Math 200–800 (10 ga karrali); ilovada asosiy reyting — Math
     const r = (t: 'OVERALL' | 'MATH' | 'RW') =>
       displayRating(t, m.user.ratings.find((x) => x.type === t)?.rating ?? s.rating.initial, s.ratingToSat);
     return {
@@ -254,7 +254,7 @@ groupsRouter.get(
     ]);
     res.json({
       ...group,
-      students: students.sort((a, b) => b.ratings.OVERALL - a.ratings.OVERALL),
+      students: students.sort((a, b) => b.ratings[PRIMARY_RATING] - a.ratings[PRIMARY_RATING]),
       teachers: teachers.map((t) => ({ id: t.userId, name: displayName(t.user) })),
       assignments: assignments.map((a) => ({
         id: a.id,
@@ -303,6 +303,8 @@ groupsRouter.get(
         avgTimeSec: r.avgTime ? Math.round(r.avgTime / 1000) : null,
         students: r.students,
       }))
+      // faqat ilovadagi bo'limlar (hozir Math)
+      .filter((s) => isActiveSection(s.section))
       .sort((a, b) => a.accuracy - b.accuracy);
     res.json({ days, students: ids.length, skills, weakest: skills.filter((s) => s.total >= 5).slice(0, 5) });
   }),
@@ -327,9 +329,7 @@ groupsRouter.get(
     ws.columns = [
       { header: 'Ism', key: 'name', width: 26 },
       { header: 'Username', key: 'username', width: 18 },
-      { header: 'Umumiy reyting', key: 'overall', width: 15 },
-      { header: 'Math', key: 'math', width: 10 },
-      { header: 'R&W', key: 'rw', width: 10 },
+      { header: 'Math reyting', key: 'math', width: 14 },
       { header: "Oxirgi mock ball", key: 'last', width: 16 },
       { header: 'Maqsad', key: 'target', width: 10 },
       { header: 'Javoblar', key: 'answered', width: 10 },
@@ -341,9 +341,7 @@ groupsRouter.get(
       ws.addRow({
         name: s.name,
         username: s.username ? `@${s.username}` : '',
-        overall: s.ratings.OVERALL,
         math: s.ratings.MATH,
-        rw: s.ratings.RW,
         last: s.lastScore ?? '',
         target: s.targetScore ?? '',
         answered: s.answered,

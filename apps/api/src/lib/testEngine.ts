@@ -2,7 +2,7 @@ import type { Prisma, Test, TestModule, TestModuleItem } from '@prisma/client';
 import { routeSecondModule } from '@sat/shared';
 import { prisma } from '../db';
 import type { AuthUser } from './auth';
-import { getCatalog, pickFromPool, type CatalogItem } from './catalog';
+import { assertActiveTest, getCatalog, pickFromPool, type CatalogItem } from './catalog';
 import { reportShortages, seenTemplates } from './fresh';
 import { addXp, applyDeferredEffects, checkAchievements, type EarnedAchievement } from './effects';
 import { HttpError, notFound } from './http';
@@ -146,6 +146,7 @@ async function createAttemptModule(
 export async function startTestAttempt(user: AuthUser, testId: string, assignmentId?: string | null) {
   const test = await loadTest(testId);
   if (!test.modules.length) throw new HttpError(400, "Testda modul yo'q");
+  assertActiveTest(test.modules);
   const existing = await prisma.attempt.findFirst({
     where: {
       userId: user.id,

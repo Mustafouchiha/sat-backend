@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../db';
 import { env } from '../env';
 import { me, requireActive, requireAuth } from '../lib/auth';
+import { assertActiveSection } from '../lib/catalog';
 import { cancelDuel, createDuel, duelSummary, joinDuelByCode, matchDuel, settleDuelIfExpired } from '../lib/duels';
 import { ah, forbidden, notFound, parse } from '../lib/http';
 
@@ -20,6 +21,7 @@ duelsRouter.post(
   '/',
   ah(async (req, res) => {
     const body = parse(z.object({ section: sectionE }), req.body);
+    assertActiveSection(body.section);
     const duel = await createDuel(me(req), { section: body.section ?? null, isPublic: false });
     res.status(201).json({ id: duel.id, code: duel.code, link: inviteLink(duel.code) });
   }),
@@ -30,6 +32,7 @@ duelsRouter.post(
   '/match',
   ah(async (req, res) => {
     const body = parse(z.object({ section: sectionE }), req.body);
+    assertActiveSection(body.section);
     const duel = await matchDuel(me(req), body.section ?? null);
     res.json({ id: duel.id, code: duel.code, status: duel.status });
   }),

@@ -1,3 +1,4 @@
+import { PRIMARY_RATING } from '@sat/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
@@ -21,7 +22,7 @@ studentsRouter.get(
     if (!user) throw notFound("O'quvchi");
     const [stats, history, skills, attempts, comments, timing] = await Promise.all([
       userStats(user.id),
-      ratingHistory(user.id, 'OVERALL', 120),
+      ratingHistory(user.id, PRIMARY_RATING, 120),
       skillOverview(user.id),
       prisma.attempt.findMany({
         where: { userId: user.id, status: 'FINISHED' },

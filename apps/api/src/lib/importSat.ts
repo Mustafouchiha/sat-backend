@@ -1,17 +1,17 @@
 import type { Difficulty, ModuleVariant, Prisma, Section, TestType } from '@prisma/client';
-import { initialQuestionRating, SAT_STRUCTURE, TAXONOMY } from '@sat/shared';
+import { initialQuestionRating, isActiveSection, SAT_STRUCTURE, TAXONOMY } from '@sat/shared';
 import type { RequestHandler } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
 import { checkGenerated, questionHash, type CheckResult, type GenQuestionT } from './aiQuestions';
-import { invalidateCatalog } from './catalog';
+import { invalidateCatalog, SECTION_OFF } from './catalog';
 import { HttpError } from './http';
 import { modulesCreateInput, type ModuleSpec } from './testBuilder';
 
 /**
  * Tayyor savollar va to'liq testlar uchun yagona JSON format (egasi: «testni app'da yasamaylik — tayyor testni bitta
  * formatda chatda tayyorlab, import qilamiz»). Ikki ko'rinish:
- *  1) to'liq test:   { "title": "...", "modules": [ { "section": "RW", "minutes": 32, "questions": [ ... ] }, ... ] }
+ *  1) to'liq test:   { "title": "...", "modules": [ { "section": "MATH", "minutes": 35, "questions": [ ... ] }, ... ] }
  *  2) faqat savollar: { "questions": [ { "section": "MATH", ... }, ... ] }  — bankka qo'shiladi
  * Savol: skill (id yoki nomi), difficulty, passage?, question, choices? (4 ta — bo'lmasa Math kiritiladigan javob),
  * answer (A–D yoki son "7/2"), explanation, figure? (SVG).
@@ -91,6 +91,7 @@ export function convertQuestion(q: ImportQuestion, sectionHint?: Section): { ok:
   const sk = resolveSkill(q.skill);
   if (!sk) return { ok: false, reason: `Noma'lum ko'nikma: ${q.skill}` };
   const section = q.section ?? sectionHint ?? sk.section;
+  if (!isActiveSection(section) || !isActiveSection(sk.section)) return { ok: false, reason: `${SECTION_OFF}: ${sk.id}` };
   if (sk.section !== section) return { ok: false, reason: `Ko'nikma ${sk.id} ${section} bo'limiga tegishli emas` };
   const choices = (q.choices ?? []).map((c) => c.trim());
   const mcq = choices.length > 0;
@@ -203,8 +204,11 @@ export async function importSat(raw: unknown, userId: string, dryRun = false): P
   const t = parsed.data;
   // 1) hamma savolni tekshirish — bittasi xato bo'lsa test yaratilmaydi
   const errors: ImportIssue[] = [];
+  t.modules.forEach((m, mi) => {
+    if (!isActiveSection(m.section)) errors.push({ path: `modules[${mi}].section`, reason: SECTION_OFF });
+  });
   const converted = t.modules.map((m, mi) =>
-    m.questions.map((q, qi) => {
+    (isActiveSection(m.section) ? m.questions : []).map((q, qi) => {
       const c = convertQuestion(q, m.section);
       if (!c.ok) errors.push({ path: `modules[${mi}].questions[${qi}]`, reason: c.reason });
       return c;
@@ -265,29 +269,13 @@ export async function importSat(raw: unknown, userId: string, dryRun = false): P
 
 /** Admin oynasidagi «Namuna» — formatni ko'rsatadi (2 modul, 3 savol). */
 export const IMPORT_EXAMPLE = {
-  title: 'Namuna test',
+  title: 'Namuna test (Math)',
   type: 'QUICK',
   isPublic: false,
   modules: [
     {
-      section: 'RW',
-      minutes: 4,
-      questions: [
-        {
-          skill: 'RW_EOI_TRANS',
-          difficulty: 'MEDIUM',
-          passage:
-            'The city planted 4,000 trees along its busiest streets in 2015. ______ summer temperatures on those streets fell by an average of two degrees within five years.',
-          question: 'Which choice completes the text with the most logical transition?',
-          choices: ['Subsequently,', 'Nevertheless,', 'For instance,', 'In contrast,'],
-          answer: 'A',
-          explanation: 'The temperature drop came after the planting, so "Subsequently" (a time sequence) is the logical transition.',
-        },
-      ],
-    },
-    {
       section: 'MATH',
-      minutes: 4,
+      minutes: 5,
       questions: [
         {
           skill: 'MATH_ALG_LIN1',
@@ -303,6 +291,14 @@ export const IMPORT_EXAMPLE = {
           question: 'What is the positive solution to $x^{2} - 5x - 14 = 0$?',
           answer: '7',
           explanation: 'Factor: $(x - 7)(x + 2) = 0$, so $x = 7$ or $x = -2$. The positive solution is $7$.',
+        },
+        {
+          skill: 'MATH_PSDA_PCT',
+          difficulty: 'MEDIUM',
+          question: 'A jacket costs $80$ dollars. Its price is increased by $25\\%$. What is the new price, in dollars?',
+          choices: ['$85$', '$95$', '$100$', '$105$'],
+          answer: 'C',
+          explanation: '$80 \\times 1.25 = 100$.',
         },
       ],
     },

@@ -2,10 +2,11 @@ import { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { bucketOf, displayChange, displayRating, tashkentDate, tashkentDayStart, TAXONOMY } from '@sat/shared';
+import { ACTIVE_SECTIONS, bucketOf, displayChange, displayRating, isActiveSection, PRIMARY_RATING, tashkentDate, tashkentDayStart, TAXONOMY } from '@sat/shared';
 import { prisma } from '../db';
 import { env } from '../env';
 import { me, requireAuth } from '../lib/auth';
+import { onlyActiveSections } from '../lib/catalog';
 import { ah, HttpError, notFound, parse, randomCode } from '../lib/http';
 import { getBotTitle, getBotUsername } from '../lib/notify';
 import { getSettings } from '../lib/settings';
@@ -65,7 +66,8 @@ meRouter.patch(
     const body = parse(
       z.object({
         lang: z.enum(['uz', 'ru', 'en']).optional(),
-        targetScore: z.number().int().min(400).max(1600).nullable().optional(),
+        // Maqsad — SAT Math bali (200–800): ilovada faqat Math qoldi
+        targetScore: z.number().int().min(200).max(800).nullable().optional(),
         examDate: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).nullable().optional(),
         notifyDaily: z.boolean().optional(),
         theme: themeSchema.nullable().optional(),
@@ -140,10 +142,10 @@ meRouter.get(
       prisma.user.findUniqueOrThrow({ where: { id: u.id } }),
       userStats(u.id),
       prisma.attempt.findUnique({ where: { userId_mode_dailyDate: { userId: u.id, mode: 'DAILY', dailyDate: today } } }),
-      prisma.reviewItem.count({ where: { userId: u.id, dueAt: { lte: now } } }),
+      prisma.reviewItem.count({ where: { userId: u.id, dueAt: { lte: now }, template: { section: { in: [...ACTIVE_SECTIONS] } } } }),
       groupIds.length
         ? prisma.assignment.findMany({
-            where: { groupId: { in: groupIds }, OR: [{ dueAt: null }, { dueAt: { gte: new Date(now.getTime() - 3 * 86400_000) } }] },
+            where: { groupId: { in: groupIds }, test: onlyActiveSections, OR: [{ dueAt: null }, { dueAt: { gte: new Date(now.getTime() - 3 * 86400_000) } }] },
             include: {
               test: { select: { title: true, type: true } },
               attempts: { where: { userId: u.id }, select: { id: true, status: true, totalScaled: true, correctCount: true, totalItems: true } },
@@ -158,7 +160,7 @@ meRouter.get(
         select: { id: true, title: true, totalScaled: true, rwScaled: true, mathScaled: true, correctCount: true, totalItems: true, finishedAt: true },
       }),
       prisma.ratingHistory.aggregate({
-        where: { userId: u.id, type: 'OVERALL', createdAt: { gte: new Date(now.getTime() - 7 * 86400_000) } },
+        where: { userId: u.id, type: PRIMARY_RATING, createdAt: { gte: new Date(now.getTime() - 7 * 86400_000) } },
         _sum: { delta: true },
       }),
     ]);
@@ -192,7 +194,7 @@ meRouter.get(
         };
       }),
       lastTest,
-      weeklyDelta: displayChange('OVERALL', weekly._sum.delta ?? 0),
+      weeklyDelta: displayChange(PRIMARY_RATING, weekly._sum.delta ?? 0),
       daysToExam,
     });
   }),
@@ -203,7 +205,7 @@ meRouter.get(
   '/rating-history',
   ah(async (req, res) => {
     const q = parse(
-      z.object({ type: z.enum(['OVERALL', 'MATH', 'RW']).default('OVERALL'), days: z.coerce.number().int().min(1).max(365).default(90), userId: z.string().optional() }),
+      z.object({ type: z.enum(['OVERALL', 'MATH', 'RW']).default(PRIMARY_RATING), days: z.coerce.number().int().min(1).max(365).default(90), userId: z.string().optional() }),
       req.query,
     );
     const userId = me(req).id;
@@ -258,7 +260,7 @@ export async function skillOverview(userId: string) {
   const s = await getSettings();
   const rows = await prisma.skillMastery.findMany({ where: { userId } });
   const map = new Map(rows.map((r) => [r.skillId, r]));
-  return TAXONOMY.map((d) => ({
+  return TAXONOMY.filter((d) => isActiveSection(d.section)).map((d) => ({
     id: d.id,
     name: d.name,
     section: d.section,
@@ -283,7 +285,8 @@ meRouter.get(
   ah(async (req, res) => {
     const u = me(req);
     const wrong = await prisma.attemptAnswer.findMany({
-      where: { attempt: { userId: u.id }, isCorrect: false, answer: { not: null } },
+      // faqat ilovadagi bo'limlar (hozir Math) — ingliz tili xatolari ko'rinmaydi
+      where: { attempt: { userId: u.id }, isCorrect: false, answer: { not: null }, template: { section: { in: [...ACTIVE_SECTIONS] } } },
       orderBy: { answeredAt: 'desc' },
       take: 400,
       include: {
@@ -292,7 +295,7 @@ meRouter.get(
         },
       },
     });
-    const review = await prisma.reviewItem.findMany({ where: { userId: u.id } });
+    const review = await prisma.reviewItem.findMany({ where: { userId: u.id, template: { section: { in: [...ACTIVE_SECTIONS] } } } });
     const reviewMap = new Map(review.map((r) => [r.templateId, r]));
     const grouped = new Map<string, Record<string, unknown> & { count: number }>();
     // Zaif mavzular: xatolar ko'nikma bo'yicha (AI tushuntirish va yangi savollar uchun)
@@ -376,7 +379,7 @@ meRouter.get(
     const u = me(req);
     const groupIds = (await prisma.groupMember.findMany({ where: { userId: u.id, role: 'STUDENT' }, select: { groupId: true } })).map((g) => g.groupId);
     const list = await prisma.assignment.findMany({
-      where: { groupId: { in: groupIds } },
+      where: { groupId: { in: groupIds }, test: onlyActiveSections },
       orderBy: { createdAt: 'desc' },
       take: 100,
       include: {

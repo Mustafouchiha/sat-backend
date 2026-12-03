@@ -4,6 +4,7 @@ import { prisma } from '../db';
 import { assertGroupAccess } from '../lib/access';
 import { audit } from '../lib/audit';
 import { hasRole, me, requireAuth, requireRole } from '../lib/auth';
+import { assertActiveTest } from '../lib/catalog';
 import { ah, notFound, parse } from '../lib/http';
 import { broadcast, escapeHtml } from '../lib/notify';
 import { displayName } from '../lib/users';
@@ -29,8 +30,9 @@ assignmentsRouter.post(
     );
     const u = me(req);
     await assertGroupAccess(u, body.groupId);
-    const test = await prisma.test.findUnique({ where: { id: body.testId } });
+    const test = await prisma.test.findUnique({ where: { id: body.testId }, include: { modules: { select: { section: true } } } });
     if (!test) throw notFound('Test');
+    assertActiveTest(test.modules);
     const a = await prisma.assignment.create({
       data: {
         testId: test.id,

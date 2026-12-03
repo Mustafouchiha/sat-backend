@@ -9,6 +9,7 @@ import {
   validateSpec,
   type TemplateSpec,
 } from '@sat/generator';
+import { ACTIVE_SECTIONS, isActiveSection } from '@sat/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
@@ -67,7 +68,8 @@ templatesRouter.get(
     const { skip, take, page, size } = pageParams(req.query, 30);
     const search = str(req.query.search);
     const where: Prisma.QuestionTemplateWhereInput = {
-      ...(str(req.query.section) ? { section: str(req.query.section) as Section } : {}),
+      // faqat ilovadagi bo'limlar (hozir Math) — ingliz tili savollari bankda ko'rinmaydi
+      section: isActiveSection(str(req.query.section)) ? (str(req.query.section) as Section) : { in: [...ACTIVE_SECTIONS] },
       ...(str(req.query.domainId) ? { domainId: str(req.query.domainId) } : {}),
       ...(str(req.query.skillId) ? { skillId: str(req.query.skillId) } : {}),
       ...(str(req.query.difficulty) ? { difficulty: str(req.query.difficulty) as Difficulty } : {}),

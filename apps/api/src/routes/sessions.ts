@@ -1,10 +1,10 @@
 import type { Section } from '@prisma/client';
-import { assembleAdaptiveSet, freshFirst, pickForMe } from '@sat/shared';
+import { assembleAdaptiveSet, freshFirst, pickForMe, PRIMARY_RATING } from '@sat/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
 import { me, requireActive, requireAuth } from '../lib/auth';
-import { filterCatalog, getCatalog, type CatalogItem } from '../lib/catalog';
+import { assertActiveSection, filterCatalog, getCatalog, type CatalogItem } from '../lib/catalog';
 import { reportExhausted, reportShortages, seenTemplates } from '../lib/fresh';
 import { ah, HttpError, notFound, parse } from '../lib/http';
 import { answerSession, appendRushItem, createSession, finishSession, getSessionState, sessionReview, type RushMeta } from '../lib/sessions';
@@ -59,6 +59,7 @@ sessionsRouter.post(
       }),
       req.body,
     );
+    assertActiveSection(body.section);
     const u = me(req);
     const s = await getSettings();
     const catalog = await getCatalog();
@@ -77,7 +78,7 @@ sessionsRouter.post(
       const seen = await seenTemplates(u.id);
       if (body.difficulty === 'FOR_ME') {
         const ratings = await ensureRatings(u.id);
-        const r = body.section ? ratings[body.section].rating : ratings.OVERALL.rating;
+        const r = ratings[body.section ?? PRIMARY_RATING].rating;
         refs = pickForMe(base, r, body.count, rnd, s.forMe, seen).map((id) => byId.get(id)!);
         title = 'Mashq · Men uchun';
       } else if (body.difficulty === 'ADAPTIVE') {
@@ -153,6 +154,7 @@ sessionsRouter.post(
       z.object({ durationSec: z.union([z.literal(180), z.literal(300)]).default(180), section: z.enum(['RW', 'MATH']).nullish() }),
       req.body,
     );
+    assertActiveSection(body.section);
     const u = me(req);
     const s = await getSettings();
     const meta: RushMeta = { lives: s.rush.lives, durationSec: body.durationSec, section: (body.section ?? null) as Section | null };

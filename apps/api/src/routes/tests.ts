@@ -9,6 +9,7 @@ import { me, requireActive, requireAuth, requireRole } from '../lib/auth';
 import { ah, HttpError, notFound, parse } from '../lib/http';
 import { getSettings } from '../lib/settings';
 import { fixTestItems } from '../lib/testEngine';
+import { assertActiveSection, onlyActiveSections } from '../lib/catalog';
 import { IMPORT_EXAMPLE, importSat, jsonOnly } from '../lib/importSat';
 import { buildAutoModules, modulesCreateInput } from '../lib/testBuilder';
 
@@ -44,7 +45,8 @@ testsRouter.get(
   '/public',
   requireActive,
   ah(async (_req, res) => {
-    const tests = await prisma.test.findMany({ where: { isPublic: true }, orderBy: { createdAt: 'desc' }, include: listInclude });
+    // ingliz tili (R&W) moduli bor testlar o'quvchiga ko'rinmaydi — ilovada faqat Math qoldi
+    const tests = await prisma.test.findMany({ where: { isPublic: true, ...onlyActiveSections }, orderBy: { createdAt: 'desc' }, include: listInclude });
     res.json(tests.map(summary));
   }),
 );
@@ -104,6 +106,7 @@ testsRouter.post(
       }),
       req.body,
     );
+    body.sections.forEach(assertActiveSection);
     const u = me(req);
     if (body.ai) {
       if (!body.sections.includes('RW')) throw new HttpError(400, "AI faqat English (R&W) savollarining variantini yozadi — testda R&W bo'limi yo'q");

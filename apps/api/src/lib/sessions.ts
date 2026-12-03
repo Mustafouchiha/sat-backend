@@ -1,5 +1,5 @@
 import type { AttemptMode, Prisma, Section } from '@prisma/client';
-import { applyDailyCompletion, displayRating, tashkentDate } from '@sat/shared';
+import { applyDailyCompletion, PRIMARY_RATING, tashkentDate } from '@sat/shared';
 import { prisma } from '../db';
 import type { AuthUser } from './auth';
 import { filterCatalog, getCatalog, type CatalogItem } from './catalog';
@@ -7,7 +7,7 @@ import { addXp, applyDeferredEffects, applyEffects, checkAchievements, ratingBre
 import { seenTemplates } from './fresh';
 import { HttpError, notFound } from './http';
 import { getSettings } from './settings';
-import { ensureRatings } from './users';
+import { ensureRatings, shownRating } from './users';
 import { getVariant, grade, pickWorkingSeed, publicQuestion, reviewQuestion } from './variants';
 
 /** Mashq, kunlik test, takrorlash, Puzzle Rush va duel — savollar birma-bir, darhol natija bilan. */
@@ -182,7 +182,7 @@ export async function answerSession(
       correctDisplay: v.correctDisplay,
       explanation: v.explanation,
       ratingDelta: row.ratingDelta ?? 0,
-      rating: displayRating('OVERALL', ratings.OVERALL.rating),
+      rating: shownRating(ratings, await getSettings()),
       finished: fresh.status === 'FINISHED',
       lives: livesLeft(fresh),
       achievements: [],
@@ -201,7 +201,7 @@ export async function answerSession(
       correctLabel: v.correctLabel,
       explanation: v.explanation,
       ratingDelta: 0,
-      rating: displayRating('OVERALL', ratings.OVERALL.rating),
+      rating: shownRating(ratings, await getSettings()),
       finished: true,
       lives: livesLeft(attempt),
       achievements: [],
@@ -281,7 +281,7 @@ export async function appendRushItem(attemptId: string, userId: string): Promise
   const meta = (attempt.meta ?? {}) as unknown as RushMeta;
   const s = await getSettings();
   const ratings = await ensureRatings(userId);
-  const base = meta.section ? ratings[meta.section].rating : ratings.OVERALL.rating;
+  const base = ratings[meta.section ?? PRIMARY_RATING].rating;
   const target = base + s.rush.startOffset + attempt.correctCount * s.rush.stepPerCorrect;
   const catalog = filterCatalog(await getCatalog(), { section: meta.section });
   if (!catalog.length) throw new HttpError(409, "Savollar bankida savol yo'q", 'NO_QUESTIONS');
