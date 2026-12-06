@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ACHIEVEMENTS,
   allocate,
   applyDailyCompletion,
   assembleAdaptiveSet,
@@ -383,6 +384,13 @@ describe('Yutuqlar va sozlamalar', () => {
     const codes = earnedAchievements(stats);
     expect(codes).toEqual(expect.arrayContaining(['FIRST_STEP', 'Q100', 'STREAK7', 'R1400', 'ALGEBRA_MASTER']));
     expect(codes).not.toContain('DUEL_WIN');
+  });
+
+  it("faqat Math yutuqlari: ingliz tili yutug'i yo'q, mock Math shkalasida (700+)", () => {
+    expect(ACHIEVEMENTS.map((a) => a.code)).not.toContain('GRAMMAR_MASTER');
+    const base: AchievementStats = { answered: 0, correct: 0, streakBest: 0, peakRating: 0, rushBest: 0, duelWins: 0, perfectDaily: false, mockBest: 690, domainMastery: {} };
+    expect(earnedAchievements(base)).not.toContain('MOCK1400');
+    expect(earnedAchievements({ ...base, mockBest: 700 })).toContain('MOCK1400');
   });
 
   it('deepMerge: bazadagi qiymatlar standartni almashtiradi', () => {

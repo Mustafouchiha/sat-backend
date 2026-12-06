@@ -21,7 +21,7 @@ Mini App (frontend) — [sat-frotend](https://github.com/Mustafouchiha/sat-frote
 | **Test interfeysi** | Bluebook kabi: taymer (yashirish), Mark for Review, Answer Eliminator, savollar navigatori, kalkulyator (Desmos yoki ilmiy), formulalar varag'i, nusxa olishni cheklash, ilovadan chiqishni qayd qilish |
 | **Moslashuv** | Ko'nikma bo'yicha mastery (0–100%), spaced repetition (1/3/7/14 kun), avto-test 60/25/15 (zaif/o'rtacha/kuchli), "Men uchun" (reyting ±150, ~65% to'g'ri) |
 | **Reyting** | Elo reyting, o'quvchiga Math bali 200–800 ko'rinadi (`PRIMARY_RATING`), provisional (`?`), savolning ham reytingi, `+6`/`−4` animatsiya, unvonlar, haftalik/oylik jadvallar |
-| **O'yin** | Kunlik test (00:00 Toshkent, umumiy + shaxsiy qism), streak + freeze, Puzzle Rush (3/5 daq, 3 jon), Duel 1v1 (WebSocket), 21 ta yutuq, XP/daraja |
+| **O'yin** | Kunlik test (00:00 Toshkent, umumiy + shaxsiy qism), streak + freeze, Puzzle Rush (3/5 daq, 3 jon), Duel 1v1 (WebSocket), 20 ta yutuq, XP/daraja |
 | **O'qituvchi** | Guruhlar, taklif kodi, topshiriq (muddat, urinishlar, natija vaqti), o'quvchi profili, guruh tahlili (eng zaif ko'nikmalar), Excel eksport, izohlar |
 | **Operator/Admin** | **Savol va testlar faqat tayyor JSON orqali** (ilovada qo'lda yaratish yo'q), avto test (bankdan), savollar banki (tahrirlash — forma + JSON, preview 10 variant, avto-tekshiruv), **Claude AI** (chat ustoz, English variantlari), rollar, ball shkalasi, sozlamalar, statistika, shikoyatlar, e'lonlar, audit, JSON eksport |
 | **Bot** | `/start` + Mini App tugmasi, guruh/duel havolalari, yangi topshiriq, muddat eslatmasi (24 va 2 soat), natija tayyor, kunlik test eslatmasi, ota-onaga haftalik hisobot, adminga kunlik statistika |

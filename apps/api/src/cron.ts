@@ -109,7 +109,7 @@ async function parentWeekly() {
       `✍️ Yechilgan savollar: ${answered} (to'g'ri: ${answered ? Math.round((correct / answered) * 100) : 0}%)\n` +
       `📅 Kunlik testlar: ${dailyDone}/7\n` +
       `📈 Math reytingi: ${rating ? displayRating(PRIMARY_RATING, rating.rating, s.ratingToSat) : '—'} (${d >= 0 ? '+' : ''}${d} hafta davomida)\n` +
-      (lastTest ? `🎓 Oxirgi mock test: ${lastTest.totalScaled}\n` : '');
+      (lastTest ? `🎓 Oxirgi test (SAT Math): ${lastTest.totalScaled}\n` : '');
     await notifyUser(l.parent, text, undefined, 'PARENT_WEEKLY');
     await new Promise((r) => setTimeout(r, 40));
   }

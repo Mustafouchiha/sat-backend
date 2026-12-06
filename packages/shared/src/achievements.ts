@@ -41,12 +41,12 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { code: 'ADV_MATH_MASTER', name: 'Advanced Math ustasi', description: "Advanced Math bo'yicha 85%+", icon: '📈', check: domainMaster('MATH_ADV') },
   { code: 'DATA_MASTER', name: 'Data tahlilchisi', description: "Problem-Solving & Data Analysis 85%+", icon: '📊', check: domainMaster('MATH_PSDA') },
   { code: 'GEO_MASTER', name: 'Geometriya ustasi', description: "Geometry & Trigonometry 85%+", icon: '📐', check: domainMaster('MATH_GEO') },
-  { code: 'GRAMMAR_MASTER', name: 'Grammatika ustasi', description: 'Standard English Conventions 85%+', icon: '✍️', check: domainMaster('RW_SEC') },
   { code: 'RUSH20', name: 'Puzzle Rush: 20', description: "Puzzle Rush'da 20+ to'g'ri javob", icon: '⚡', check: (s) => s.rushBest >= 20 },
   { code: 'DUEL_WIN', name: "Birinchi g'alaba", description: "Duelda birinchi g'alaba", icon: '⚔️', check: (s) => s.duelWins >= 1 },
   { code: 'DUEL_10', name: 'Duelchi', description: "10 ta duel g'alabasi", icon: '🥇', check: (s) => s.duelWins >= 10 },
   { code: 'PERFECT_DAILY', name: 'Mukammal kun', description: "Kunlik testni xatosiz yechdingiz", icon: '🎯', check: (s) => s.perfectDaily },
-  { code: 'MOCK1400', name: 'Mock 1400+', description: "To'liq mock testda 1400+ ball", icon: '🎓', check: (s) => s.mockBest >= 1400 },
+  // mockBest — to'liq Math mock testining SAT Math bali (200–800); kod eski nomida qoladi (bazadagi kalit)
+  { code: 'MOCK1400', name: 'Mock 700+', description: "To'liq Math mock testda 700+ ball", icon: '🎓', check: (s) => s.mockBest >= 700 },
 ];
 
 export function earnedAchievements(stats: AchievementStats): string[] {

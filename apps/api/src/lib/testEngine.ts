@@ -403,11 +403,10 @@ export async function finalizeTest(attemptId: string): Promise<EarnedAchievement
 
   const hidden = attempt.assignment?.resultVisibility === 'AFTER_DUE' && attempt.assignment.dueAt && attempt.assignment.dueAt > new Date();
   if (!hidden) {
-    const scoreText = totalScaled !== null
-      ? `Jami: <b>${totalScaled}</b> (R&W ${rwScaled}, Math ${mathScaled})`
-      : rwScaled !== null || mathScaled !== null
-        ? `Ball: <b>${rwScaled ?? mathScaled}</b>`
-        : `To'g'ri javoblar: <b>${attempt.correctCount}/${attempt.totalItems}</b>`;
+    // ilovada faqat Math: natija — SAT Math bali (200–800)
+    const scoreText = mathScaled !== null
+      ? `SAT Math: <b>${mathScaled}</b>`
+      : `To'g'ri javoblar: <b>${attempt.correctCount}/${attempt.totalItems}</b>`;
     void notifyUser(attempt.user, `✅ <b>${attempt.title ?? 'Test'}</b> natijasi tayyor!\n${scoreText}`, {
       text: "📊 Natijani ko'rish",
       path: `/attempt/${attemptId}/result`,
