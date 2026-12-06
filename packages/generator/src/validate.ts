@@ -1,6 +1,7 @@
 import { ZodError } from 'zod';
 import { TemplateError } from './errors';
 import { generateVariant } from './generate';
+import { givenAwayAnswer } from './givenAway';
 import { compileExpr, reservedNameReason } from './math';
 import { inlineExpressions } from './render';
 import { templateSpecSchema, type TemplateSpec, type Variant } from './types';
@@ -114,6 +115,9 @@ export function runChecks(spec: TemplateSpec, runs = 500, seedBase = 1): CheckRe
   const unique = new Set<string>();
   const failureReasons = new Map<string, number>();
   let attemptsSum = 0;
+  // javobi shartda ochiq turgan variantlar (masalan «x + y = 1 … value of x + y?»)
+  let givenAway = 0;
+  let givenAwayExpr = '';
 
   for (let i = 0; i < runs; i++) {
     const seed = ((seedBase + i * 7919) % 2147483646) + 1;
@@ -124,6 +128,11 @@ export function runChecks(spec: TemplateSpec, runs = 500, seedBase = 1): CheckRe
       report.maxAttemptsUsed = Math.max(report.maxAttemptsUsed, v.attempts);
       for (const [k, n] of Object.entries(v.rejections)) report.rejections[k] = (report.rejections[k] ?? 0) + n;
       unique.add(`${v.stem}|${v.passage ?? ''}|${(v.choices ?? []).map((c) => c.text).join('|')}`);
+      const ga = givenAwayAnswer(v.stem);
+      if (ga) {
+        givenAway++;
+        givenAwayExpr ||= ga;
+      }
       const key = v.correctLabel ?? 'SPR';
       report.answerDistribution[key] = (report.answerDistribution[key] ?? 0) + 1;
     } catch (e) {
@@ -149,6 +158,11 @@ export function runChecks(spec: TemplateSpec, runs = 500, seedBase = 1): CheckRe
   }
   for (const [msg, n] of failureReasons) {
     if (!report.errors.includes(msg)) report.errors.push(`${msg} (${n} marta)`);
+  }
+  if (givenAway) {
+    report.errors.push(
+      `Savol shartda ochiq turgan qiymatni so'raydi: «${givenAwayExpr}» shartdagi tenglamada bor (${givenAway} variantda). Shunday variantlarni cheklov bilan chiqarib tashlang.`,
+    );
   }
 
   report.uniqueVariants = unique.size;

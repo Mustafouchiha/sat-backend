@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  givenAwayAnswer,
   checkSpr,
   findNumbers,
   generateVariant,
@@ -329,5 +330,19 @@ describe('tayyor testdan shablon yasash', () => {
     expect(nums.map((n) => n.value)).toEqual([3, 7, 22]);
     const out = templatize(text, nums.map((n) => ({ index: n.index, length: n.length, name: n.suggestedName })));
     expect(out).toBe('If {a}x + {b} = {c}, what is x?');
+  });
+});
+
+describe("Javobi shartda ochiq turgan savol (givenAwayAnswer)", () => {
+  it("so'ralgan ifoda shartdagi tenglamada aynan bo'lsa — topiladi", () => {
+    const system = String.raw`$$\begin{aligned} 4x + y &= -14 \\ x + y &= 1 \end{aligned}$$ If $(x, y)$ is the solution to the system of equations above, what is the value of $x + y$?`;
+    expect(givenAwayAnswer(system)).toBe('x + y');
+    expect(givenAwayAnswer('If $x = 3$, what is the value of $x$?')).toBe('x');
+  });
+  it('haqiqiy masalalar xato deb topilmaydi', () => {
+    expect(givenAwayAnswer('If $2x + 3y = 12$ and $x - y = 1$, what is the value of $x + y$?')).toBeNull();
+    expect(givenAwayAnswer('If $2x + 2y = 10$, what is the value of $x + y$?')).toBeNull();
+    expect(givenAwayAnswer('The function $f$ is defined by $f(x) = 4x - 9$. What is the value of $f(5)$?')).toBeNull();
+    expect(givenAwayAnswer(String.raw`A pen costs \$3, so $x = 3$. What is the value of $3x$?`)).toBeNull();
   });
 });

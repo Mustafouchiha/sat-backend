@@ -170,7 +170,8 @@ export const MATH_TEMPLATES: SeedTemplate[] = [
         { name: 'c1', expr: 'a1*x0 + b1*y0' },
         { name: 'c2', expr: 'a2*x0 + b2*y0' },
       ],
-      constraints: ['a1*b2 - a2*b1 != 0'],
+      // a1 = b1 yoki a2 = b2 bo'lsa tenglama x + y ning o'zini beradi (x + y = 1) — javob shartda ochiq qoladi
+      constraints: ['a1*b2 - a2*b1 != 0', 'a1 != b1', 'a2 != b2'],
       answer: { kind: 'SPR', correct: 'x0 + y0' },
       explanation: 'Solving the system (for example, by elimination) gives $x = {x0}$ and $y = {y0}$. Therefore $x + y = {answer}$.',
     },
